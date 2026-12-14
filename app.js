@@ -1,6 +1,7 @@
 const openBlocks = new Set([3]);
 let myAddress = '';
-const rpc = () => document.getElementById('rpcSelect').value;
+const rpc = () => document.getElementById('rpcCustom').value.trim();
+function applyPreset() { const v = document.getElementById('rpcPreset').value; if (v !== 'custom') { document.getElementById('rpcCustom').value = v; refresh(); } }
 
 async function callRpc(method, params) {
   const res = await fetch(rpc(), {

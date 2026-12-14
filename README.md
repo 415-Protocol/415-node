@@ -36,7 +36,7 @@ cargo run --bin security_audit
 ```
 
 ### 5. Web Block Explorer (`explorer.html`)
-Open `explorer.html` in any browser to inspect live block heights, Keccak256 state roots, account balances, and full ML-DSA-44 signature hex payloads.
+Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.html (or open `explorer.html` locally) to inspect live block heights, Keccak256 state roots, account balances, and full ML-DSA-44 signature hex payloads.
 
 ## JSON-RPC API (`POST /`)
 

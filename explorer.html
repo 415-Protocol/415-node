@@ -26,10 +26,10 @@
 <body>
   <div class="row" style="justify-content: space-between; align-items: center;">
     <div><h1>415-PQ-L1 Explorer</h1><div class="sub">Post-Quantum Verification & Settlement Engine (ML-DSA-44 / Dilithium2)</div></div>
-    <select id="rpcSelect" onchange="refresh()">
+    <div class="row" style="margin:0"><select id="rpcPreset" onchange="applyPreset()"><option value="http://127.0.0.1:8545">Local Validator (:8545)</option><option value="http://127.0.0.1:8546">Local Follower (:8546)</option><option value="custom">Custom RPC URL</option>--><input id="rpcCustom" class="mono" style="width:220px" value="http://127.0.0.1:8545" onchange="refresh()" /></div><!--
       <option value="http://127.0.0.1:8545">Primary Validator (:8545)</option>
       <option value="http://127.0.0.1:8546">Follower Node (:8546)</option>
-    </select>
+    -->
   </div>
 
   <div class="grid">
