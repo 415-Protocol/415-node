@@ -4,12 +4,12 @@ mod types;
 mod wall415;
 mod wallet_rpc;
 
-use axum::{extract::State, http::HeaderMap, routing::post, Json, Router};
+use axum::{extract::{ConnectInfo, State}, http::HeaderMap, routing::post, Json, Router};
 use tower_http::cors::CorsLayer;
 use engine::SettlementEngine;
 use wall415::Wall415;
 use serde_json::{json, Value};
-use std::{env, sync::Arc, time::Duration};
+use std::{env, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::Mutex, time::interval};
 use types::{Block, RpcRequest};
 
@@ -27,11 +27,12 @@ fn get_arg(args: &[String], flag: &str) -> Option<String> {
     args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned())
 }
 
-async fn handle_rpc(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<RpcRequest>) -> Json<Value> {
+async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<RpcRequest>) -> Json<Value> {
+    let client_ip = addr.ip().to_string();
+    let proof_header = headers.get("x-wall415-proof").and_then(|v| v.to_str().ok());
     match req {
         RpcRequest::SendTx(env) => {
-            let proof_header = headers.get("x-wall415-proof").and_then(|v| v.to_str().ok());
-            if let Err(challenge) = st.wall.lock().await.check_access(&env.tx.sender, proof_header) {
+            if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, &env.tx.sender, proof_header) {
                 return Json(challenge);
             }
             if let Some(peer_url) = &st.peer {
@@ -43,7 +44,7 @@ async fn handle_rpc(State(st): State<AppState>, headers: HeaderMap, Json(req): J
                     res
                 };
                 if let Err(e) = valid {
-                    let strikes = st.wall.lock().await.record_strike(&env.tx.sender, &e);
+                    let strikes = st.wall.lock().await.record_dual_strike(&client_ip, &env.tx.sender, &e);
                     return Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }));
                 }
                 // 2. Relay verified transaction to primary validator
@@ -66,7 +67,7 @@ async fn handle_rpc(State(st): State<AppState>, headers: HeaderMap, Json(req): J
                         Json(json!({ "status": "queued", "tx_hash": h, "fee": env.tx.fee, "pending": guard.mempool.len() }))
                     }
                     Err(e) => {
-                        let strikes = st.wall.lock().await.record_strike(&env.tx.sender, &e);
+                        let strikes = st.wall.lock().await.record_dual_strike(&client_ip, &env.tx.sender, &e);
                         Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }))
                     }
                 }
@@ -98,6 +99,9 @@ async fn handle_rpc(State(st): State<AppState>, headers: HeaderMap, Json(req): J
             Json(json!({ "status": "ok", "address": w.address }))
         }
         RpcRequest::WalletSend(param) => {
+            if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, "rpc:walletSend", proof_header) {
+                return Json(challenge);
+            }
             if !st.dev_mode { return Json(json!({ "status": "error", "message": "Remote wallet signing disabled (start node with --dev)" })); }
             let w = wallet_rpc::load_or_create();
             let next_nonce = if let Some(peer_url) = &st.peer {
@@ -163,6 +167,9 @@ async fn handle_rpc(State(st): State<AppState>, headers: HeaderMap, Json(req): J
             Json(st.wall.lock().await.telemetry())
         }
         RpcRequest::Faucet(p) => {
+            if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, &p.address, proof_header) {
+                return Json(challenge);
+            }
             if !st.dev_mode { return Json(json!({ "status": "error", "message": "Faucet disabled (start node with --dev)" })); }
             if let Some(peer_url) = &st.peer {
                 if let Ok(r) = st.http.post(peer_url).json(&json!({ "method": "faucet", "params": { "address": p.address } })).send().await {
@@ -240,6 +247,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let wall = Arc::new(Mutex::new(Wall415::new()));
     let state = AppState { engine: shared, wall, db, peer, dev_mode, http: reqwest::Client::new() };
     let app = Router::new().route("/", post(handle_rpc)).layer(CorsLayer::permissive()).with_state(state);
-    axum::serve(TcpListener::bind(format!("127.0.0.1:{}", port)).await?, app).await?;
+    axum::serve(TcpListener::bind(format!("127.0.0.1:{}", port)).await?, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }

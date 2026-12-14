@@ -15,6 +15,7 @@ pub struct StrikeRecord {
     pub last_strike_ts: u64,
     pub last_reason: String,
     pub blocked_attempts: u64,
+    pub proof_nonce: u64,
 }
 
 pub struct Wall415 {
@@ -70,6 +71,7 @@ impl Wall415 {
                 last_strike_ts: now,
                 last_reason: String::new(),
                 blocked_attempts: 0,
+                proof_nonce: 0,
             });
 
             if now > entry.last_strike_ts {
@@ -85,6 +87,13 @@ impl Wall415 {
 
         self.touch_lru(&key);
         strikes
+    }
+
+    pub fn record_dual_strike(&mut self, client_ip: &str, entity: &str, reason: &str) -> u32 {
+        let ip_key = format!("ip:{}", client_ip);
+        let s_ip = self.record_strike(&ip_key, reason);
+        let s_ent = self.record_strike(entity, reason);
+        s_ip.max(s_ent)
     }
 
     pub fn required_iterations(&mut self, raw_key: &str) -> u64 {
@@ -105,38 +114,56 @@ impl Wall415 {
 
         let shift = (rec.strikes - 3).min(45);
         let raw_iters = BASE_WALL_ITERATIONS.saturating_mul(1u64 << shift);
-        // Round up to a multiple of CHECKPOINT_SEGMENTS (16)
         ((raw_iters + CHECKPOINT_SEGMENTS - 1) / CHECKPOINT_SEGMENTS) * CHECKPOINT_SEGMENTS
     }
 
-    pub fn challenge_seed(raw_key: &str) -> [u8; 32] {
+    pub fn challenge_seed(&self, raw_key: &str) -> [u8; 32] {
         let key = Self::normalize_key(raw_key);
-        let epoch_bucket = Self::now_secs() / 300; // 5-minute deterministic challenge window
+        let epoch_bucket = Self::now_secs() / 300;
+        let nonce = self.records.get(&key).map(|r| r.proof_nonce).unwrap_or(0);
         let mut h = Keccak256::new();
         h.update(b"WALL415-LIGHTYEAR-SHIELD:");
         h.update(key.as_bytes());
         h.update(epoch_bucket.to_be_bytes());
+        h.update(nonce.to_be_bytes());
         h.finalize().into()
     }
 
-    /// Evaluates whether a request may pass or must solve a sequential Keccak256 tarpit.
-    /// `proof_header` format: 16 comma-separated 64-char hex checkpoints.
-    pub fn check_access(&mut self, raw_key: &str, proof_header: Option<&str>) -> Result<(), Value> {
-        let iters = self.required_iterations(raw_key);
+    /// Dual-key check: enforces the stricter of `ip:<client_ip>` or `entity` (sender/method).
+    /// Consumes `proof_nonce` upon valid proof so proofs are strictly single-use.
+    pub fn check_dual_access(
+        &mut self,
+        client_ip: &str,
+        entity: &str,
+        proof_header: Option<&str>,
+    ) -> Result<(), Value> {
+        let ip_key = format!("ip:{}", Self::normalize_key(client_ip));
+        let ent_key = Self::normalize_key(entity);
+
+        let iters_ip = self.required_iterations(&ip_key);
+        let iters_ent = self.required_iterations(&ent_key);
+
+        let (active_key, iters) = if iters_ip >= iters_ent {
+            (ip_key, iters_ip)
+        } else {
+            (ent_key, iters_ent)
+        };
+
         if iters == 0 {
             return Ok(());
         }
 
-        let seed = Self::challenge_seed(raw_key);
+        let seed = self.challenge_seed(&active_key);
         let seed_hex = format!("0x{}", hex::encode(seed));
 
         let Some(header_val) = proof_header else {
-            self.increment_blocked(raw_key);
+            self.increment_blocked(&active_key);
             return Err(json!({
                 "status": "error",
                 "code": "WALL415_CHALLENGE",
                 "message": format!("415 Light-Year Wall active: submit {} sequential Keccak256 iterations across 16 checkpoints in x-wall415-proof", iters),
                 "wall415": {
+                    "target": active_key,
                     "seed": seed_hex,
                     "iterations": iters,
                     "checkpoints": CHECKPOINT_SEGMENTS
@@ -146,18 +173,24 @@ impl Wall415 {
 
         if Self::verify_checkpoints(seed, iters, header_val) {
             self.total_proofs_verified = self.total_proofs_verified.saturating_add(1);
+            if let Some(rec) = self.records.get_mut(&active_key) {
+                rec.proof_nonce = rec.proof_nonce.saturating_add(1);
+            }
             Ok(())
         } else {
-            let new_strikes = self.record_strike(raw_key, "Invalid Wall-415 sequential proof");
-            self.increment_blocked(raw_key);
+            let new_strikes = self.record_strike(&active_key, "Invalid Wall-415 sequential proof");
+            self.increment_blocked(&active_key);
+            let next_iters = self.required_iterations(&active_key);
+            let next_seed = format!("0x{}", hex::encode(self.challenge_seed(&active_key)));
             Err(json!({
                 "status": "error",
                 "code": "WALL415_REJECTED",
                 "message": "Invalid Wall-415 sequential Keccak256 proof; difficulty escalated",
                 "strikes": new_strikes,
                 "wall415": {
-                    "seed": seed_hex,
-                    "iterations": self.required_iterations(raw_key),
+                    "target": active_key,
+                    "seed": next_seed,
+                    "iterations": next_iters,
                     "checkpoints": CHECKPOINT_SEGMENTS
                 }
             }))
@@ -190,7 +223,6 @@ impl Wall415 {
             checkpoints[i].copy_from_slice(&bytes);
         }
 
-        // Pick 1 pseudo-random segment from the final checkpoint hash (16x asymmetric verification)
         let seg_idx = (checkpoints[(CHECKPOINT_SEGMENTS - 1) as usize][0] as usize)
             % (CHECKPOINT_SEGMENTS as usize);
         let seg_len = total_iters / CHECKPOINT_SEGMENTS;
@@ -211,26 +243,6 @@ impl Wall415 {
         state == checkpoints[seg_idx]
     }
 
-    /// Helper used by legitimate SDKs/tests to compute the 16 sequential checkpoints.
-    #[allow(dead_code)]
-    pub fn solve_checkpoints(seed: [u8; 32], total_iters: u64) -> String {
-        let seg_len = total_iters / CHECKPOINT_SEGMENTS;
-        let mut state = seed;
-        let mut out = Vec::with_capacity(CHECKPOINT_SEGMENTS as usize);
-
-        for step in 0..total_iters {
-            let mut h = Keccak256::new();
-            h.update(state);
-            h.update(step.to_be_bytes());
-            state = h.finalize().into();
-
-            if (step + 1) % seg_len == 0 {
-                out.push(format!("0x{}", hex::encode(state)));
-            }
-        }
-        out.join(",")
-    }
-
     pub fn telemetry(&self) -> Value {
         let active_threats: Vec<Value> = self
             .records
@@ -242,6 +254,7 @@ impl Wall415 {
                     "entity": k,
                     "strikes": r.strikes,
                     "blocked_attempts": r.blocked_attempts,
+                    "proof_nonce": r.proof_nonce,
                     "last_reason": r.last_reason
                 })
             })
