@@ -1,0 +1,19 @@
+services:
+  node-415:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8545:8545"
+    volumes:
+      - ./data:/data
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+volumes:
+  caddy_data:

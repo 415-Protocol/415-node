@@ -1,0 +1,4 @@
+# Replace rpc.415protocol.org with your domain pointed at your VPS IP
+rpc.415protocol.org {
+    reverse_proxy node-415:8545
+}
