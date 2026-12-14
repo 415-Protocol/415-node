@@ -50,8 +50,11 @@ Open `explorer.html` in any browser to inspect live block heights, Keccak256 sta
 | `sendTx` | `SignedEnvelope` | Validates Dilithium2 signature, fee, and nonce, then queues or gossips tx |
 | `faucet` | `{"address": "0x..."}` | *(Requires `--dev`)* Mints `1,000,000` devnet tokens |
 
+
+| `getTx` | `{"hash": "0x..."}` | Looks up a confirmed transaction by its 32-byte Keccak256 hash |
+
 ## 415 Protocol Ecosystem
-- **Stage 1 MVA (EVM Intent & zkTLS Contracts):** [415-Protocol/intent-settlement-mva](https://github.com)
-- **Stage 2 L1 Node (Post-Quantum Rust Engine):** [415-Protocol/415-node](https://github.com)
-- **Portal & Whitepaper:** [https://github.io](https://github.io)
-- **X (Twitter):** [@415protocol](https://x.com)
+- **Stage 1 MVA (EVM Intent & zkTLS Contracts):** https://github.com/415-Protocol/intent-settlement-mva
+- **Stage 2 L1 Node (Post-Quantum Rust Engine):** https://github.com/415-Protocol/415-node
+- **Portal & Whitepaper:** https://415-protocol.github.io/
+- **X (Twitter):** https://x.com/415protocol
