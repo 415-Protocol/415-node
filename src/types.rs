@@ -83,6 +83,8 @@ pub enum RpcRequest {
     GetChainInfo,
     #[serde(rename = "getAccounts")]
     GetAccounts,
+    #[serde(rename = "getTx")]
+    GetTx(HashParam),
     #[serde(rename = "getWalletAddress")]
     GetWalletAddress,
     #[serde(rename = "walletSend")]
@@ -94,4 +96,9 @@ pub struct BrowserSendParam {
     pub recipient: String,
     pub amount: u64,
     pub fee: u64,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct HashParam {
+    pub hash: String,
 }

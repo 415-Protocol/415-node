@@ -113,6 +113,19 @@ async fn handle_rpc(State(st): State<AppState>, Json(req): Json<RpcRequest>) -> 
                 Err(e) => Json(json!({ "status": "error", "message": e })),
             }
         }
+        RpcRequest::GetTx(p) => {
+            let target = p.hash.to_lowercase();
+            let guard = st.engine.lock().await;
+            for b in &guard.blocks {
+                for env in &b.transactions {
+                    let h = format!("0x{}", hex::encode(env.tx.hash()));
+                    if h == target {
+                        return Json(json!({ "status": "ok", "block_number": b.header.number, "block_hash": b.block_hash, "envelope": env }));
+                    }
+                }
+            }
+            Json(json!({ "status": "error", "message": "Transaction hash not found" }))
+        }
         RpcRequest::GetAccounts => {
             let guard = st.engine.lock().await;
             let mut list: Vec<Value> = guard.accounts.iter().map(|(addr, acc)| {

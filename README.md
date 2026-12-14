@@ -49,3 +49,9 @@ Open `explorer.html` in any browser to inspect live block heights, Keccak256 sta
 | `getNonce` | `{"address": "0x..."}` | Returns effective nonce (confirmed + pending mempool) |
 | `sendTx` | `SignedEnvelope` | Validates Dilithium2 signature, fee, and nonce, then queues or gossips tx |
 | `faucet` | `{"address": "0x..."}` | *(Requires `--dev`)* Mints `1,000,000` devnet tokens |
+
+## 415 Protocol Ecosystem
+- **Stage 1 MVA (EVM Intent & zkTLS Contracts):** [415-Protocol/intent-settlement-mva](https://github.com)
+- **Stage 2 L1 Node (Post-Quantum Rust Engine):** [415-Protocol/415-node](https://github.com)
+- **Portal & Whitepaper:** [https://github.io](https://github.io)
+- **X (Twitter):** [@415protocol](https://x.com)

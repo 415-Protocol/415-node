@@ -126,3 +126,20 @@ async function refreshAccounts() {
 }
 setInterval(refreshAccounts, 3000);
 refreshAccounts();
+
+async function universalSearch() {
+  const q = document.getElementById('addrInput').value.trim();
+  if (!q) return;
+  if (q.length === 66) {
+    const res = await callRpc('getTx', { hash: q });
+    if (res.status === 'ok') {
+      openBlocks.add(res.block_number);
+      document.getElementById('acctResult').textContent = `Found Tx in Block #${res.block_number} (${res.block_hash}) — expanded below!`;
+      refresh();
+    } else {
+      document.getElementById('acctResult').textContent = res.message;
+    }
+  } else {
+    await checkAccount();
+  }
+}
