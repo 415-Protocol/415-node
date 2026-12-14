@@ -19,6 +19,20 @@ fn addr_from_pk(pk: &[u8]) -> String {
     format!("0x{}", hex::encode(&Keccak256::digest(pk)[12..]))
 }
 
+fn solve_wall(seed_hex: &str, iters: u64) -> String {
+    let mut state: [u8; 32] = hex::decode(seed_hex.trim_start_matches("0x")).unwrap().try_into().unwrap();
+    let seg = iters / 16;
+    let mut out = Vec::with_capacity(16);
+    for step in 0..iters {
+        let mut h = Keccak256::new();
+        h.update(state);
+        h.update(step.to_be_bytes());
+        state = h.finalize().into();
+        if (step + 1) % seg == 0 { out.push(format!("0x{}", hex::encode(state))); }
+    }
+    out.join(",")
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = reqwest::Client::new();
@@ -63,10 +77,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[3. U64 OVERFLOW]     -> {}", r3);
 
     // 4. Legitimate Settlement + Replay Attack
-    let r4_ok: Value = client.post(RPC).json(&json!({
+    let payload_4a = json!({
         "method": "sendTx",
         "params": { "tx": valid_tx, "public_key_hex": hex::encode(pk_a.as_bytes()), "signature_hex": hex::encode(sig_a.as_bytes()) }
-    })).send().await?.json().await?;
+    });
+    let mut r4_ok: Value = client.post(RPC).json(&payload_4a).send().await?.json().await?;
+    if r4_ok["code"] == "WALL415_CHALLENGE" {
+        let proof = solve_wall(r4_ok["wall415"]["seed"].as_str().unwrap(), r4_ok["wall415"]["iterations"].as_u64().unwrap());
+        r4_ok = client.post(RPC).header("x-wall415-proof", proof).json(&payload_4a).send().await?.json().await?;
+    }
     let r4_replay: Value = client.post(RPC).json(&json!({
         "method": "sendTx",
         "params": { "tx": valid_tx, "public_key_hex": hex::encode(pk_a.as_bytes()), "signature_hex": hex::encode(sig_a.as_bytes()) }

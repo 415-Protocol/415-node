@@ -1,15 +1,18 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha3::{Digest, Keccak256};
 use std::collections::{HashMap, VecDeque};
+use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_TRACKED_KEYS: usize = 4096;
 const STRIKE_DECAY_SECS: u64 = 600;
 const BASE_WALL_ITERATIONS: u64 = 415;
 const CHECKPOINT_SEGMENTS: u64 = 16;
+const MAX_SHIFT: u32 = 52;
+const SURGE_MAX: u64 = 12;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StrikeRecord {
     pub strikes: u32,
     pub last_strike_ts: u64,
@@ -18,7 +21,10 @@ pub struct StrikeRecord {
     pub proof_nonce: u64,
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct Wall415 {
+    #[serde(default)] surge_ts: VecDeque<u64>,
+    #[serde(skip)] path: String,
     records: HashMap<String, StrikeRecord>,
     lru_order: VecDeque<String>,
     pub total_strikes_issued: u64,
@@ -27,8 +33,9 @@ pub struct Wall415 {
 }
 
 impl Wall415 {
-    pub fn new() -> Self {
-        Self {
+    pub fn load_or_new(p: &str) -> Self {
+        if let Ok(s) = fs::read_to_string(p) { if let Ok(mut v) = serde_json::from_str::<Self>(&s) { v.path = p.into(); return v; } }
+        Self { surge_ts: VecDeque::new(), path: p.into(),
             records: HashMap::with_capacity(256),
             lru_order: VecDeque::with_capacity(MAX_TRACKED_KEYS),
             total_strikes_issued: 0,
@@ -63,7 +70,9 @@ impl Wall415 {
     pub fn record_strike(&mut self, raw_key: &str, reason: &str) -> u32 {
         let key = Self::normalize_key(raw_key);
         let now = Self::now_secs();
-        self.total_strikes_issued = self.total_strikes_issued.saturating_add(1);
+        self.total_strikes_issued += 1;
+        self.surge_ts.retain(|&t| now.saturating_sub(t) <= 60);
+        self.surge_ts.push_back(now);
 
         let strikes = {
             let entry = self.records.entry(key.clone()).or_insert(StrikeRecord {
@@ -86,6 +95,7 @@ impl Wall415 {
         };
 
         self.touch_lru(&key);
+        if !self.path.is_empty() { let _ = fs::write(&self.path, serde_json::to_string(self).unwrap_or_default()); }
         strikes
     }
 
@@ -112,7 +122,7 @@ impl Wall415 {
             return 0;
         }
 
-        let shift = (rec.strikes - 3).min(45);
+        let shift = (rec.strikes - 3).min(MAX_SHIFT);
         let raw_iters = BASE_WALL_ITERATIONS.saturating_mul(1u64 << shift);
         ((raw_iters + CHECKPOINT_SEGMENTS - 1) / CHECKPOINT_SEGMENTS) * CHECKPOINT_SEGMENTS
     }
@@ -143,15 +153,15 @@ impl Wall415 {
         let iters_ip = self.required_iterations(&ip_key);
         let iters_ent = self.required_iterations(&ent_key);
 
-        let (active_key, iters) = if iters_ip >= iters_ent {
+        let surge = self.surge_ts.len() as u64 >= SURGE_MAX;
+        let (active_key, mut iters) = if iters_ip >= iters_ent {
             (ip_key, iters_ip)
         } else {
             (ent_key, iters_ent)
         };
 
-        if iters == 0 {
-            return Ok(());
-        }
+        if iters == 0 && surge { iters = 416; }
+        if iters == 0 { return Ok(()); }
 
         let seed = self.challenge_seed(&active_key);
         let seed_hex = format!("0x{}", hex::encode(seed));

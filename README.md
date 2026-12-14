@@ -33,6 +33,7 @@ cargo run --bin wallet -- --rpc http://127.0.0.1:8546 balance
 Tests payload tampering, sender spoofing, `u64` integer overflow, and nonce replay attacks:
 ```bash
 cargo run --bin security_audit
+cargo run --bin adversarial_suite
 ```
 
 ### 5. Web Block Explorer (`explorer.html`)
