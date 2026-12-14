@@ -1,3 +1,4 @@
+mod staking;
 mod batch_verifier;
 mod channels;
 mod engine;
@@ -206,6 +207,8 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                     for env in &envs {
                         if guard.submit_tx(env).is_ok() { queued += 1; }
                     }
+                    let (_, _, rnd) = guard.staking.distribute_fees(receipt.total_fees);
+                    guard.accounts.entry(staking::PQC_RND_TREASURY.into()).or_default().balance += rnd;
                     Json(json!({ "status": "folded", "queued": queued, "receipt": receipt }))
                 }
                 Err(e) => {
@@ -214,6 +217,21 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                 }
             }
         }
+        RpcRequest::Stake(p) => {
+            let mut g = st.engine.lock().await;
+            match g.stake_validator(&p.address.to_lowercase(), p.amount) {
+                Ok(tot) => { let _ = storage::save_state(&g, &st.db); Json(json!({ "status": "staked", "staked": tot })) }
+                Err(e) => Json(json!({ "status": "error", "message": e })),
+            }
+        }
+        RpcRequest::Unstake(p) => {
+            let mut g = st.engine.lock().await;
+            match g.unstake_validator(&p.address.to_lowercase(), p.amount) {
+                Ok(rem) => { let _ = storage::save_state(&g, &st.db); Json(json!({ "status": "unstaked", "remaining": rem })) }
+                Err(e) => Json(json!({ "status": "error", "message": e })),
+            }
+        }
+        RpcRequest::GetStakingInfo => Json(json!({ "status": "ok", "staking": st.engine.lock().await.staking })),
         RpcRequest::GetWallStatus => {
             Json(st.wall.lock().await.telemetry())
         }

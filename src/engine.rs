@@ -1,3 +1,4 @@
+use crate::staking::StakingPool;
 use crate::channels::{ChannelVoucher, PaymentChannel, StableAsset};
 use crate::types::{Block, SignedEnvelope};
 use pqcrypto_dilithium::dilithium2::{self, verify_detached_signature};
@@ -20,13 +21,15 @@ pub struct SettlementEngine {
     pub blocks: Vec<Block>,
     #[serde(default)]
     pub channels: HashMap<String, PaymentChannel>,
+    #[serde(default)]
+    pub staking: StakingPool,
     #[serde(skip)]
     pub mempool: Vec<SignedEnvelope>,
 }
 
 impl SettlementEngine {
     pub fn new() -> Self {
-        Self { accounts: HashMap::new(), blocks: Vec::new(), channels: HashMap::new(), mempool: Vec::new() }
+        Self { accounts: HashMap::new(), blocks: Vec::new(), channels: HashMap::new(), staking: StakingPool::default(), mempool: Vec::new() }
     }
 
     pub fn derive_address(pk_bytes: &[u8]) -> String {
@@ -193,5 +196,18 @@ impl SettlementEngine {
         self.accounts.entry(payee).or_default().balance += spent;
         self.accounts.entry(payer).or_default().balance += refund;
         Ok(res)
+    }
+
+    pub fn stake_validator(&mut self, addr: &str, amount: u64) -> Result<u64, String> {
+        let acc = self.accounts.get_mut(addr).ok_or("Account not found")?;
+        if acc.balance < amount { return Err("Insufficient balance to stake".into()); }
+        acc.balance -= amount;
+        self.staking.stake(addr, amount)
+    }
+
+    pub fn unstake_validator(&mut self, addr: &str, amount: u64) -> Result<u64, String> {
+        let rem = self.staking.unstake(addr, amount)?;
+        self.accounts.entry(addr.into()).or_default().balance += amount;
+        Ok(rem)
     }
 }

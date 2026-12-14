@@ -100,6 +100,12 @@ pub enum RpcRequest {
     GetChannel(ChannelIdParam),
     #[serde(rename = "submitBatch")]
     SubmitBatch(Vec<SignedEnvelope>),
+    #[serde(rename = "stake")]
+    Stake(StakeParam),
+    #[serde(rename = "unstake")]
+    Unstake(StakeParam),
+    #[serde(rename = "getStakingInfo")]
+    GetStakingInfo,
 }
 
 #[derive(Deserialize, Debug)]
@@ -127,3 +133,6 @@ pub struct OpenChannelParam {
 pub struct ChannelIdParam {
     pub channel_id: String,
 }
+
+#[derive(Deserialize, Debug)]
+pub struct StakeParam { pub address: String, pub amount: u64 }
