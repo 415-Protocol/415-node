@@ -1,3 +1,4 @@
+mod batch_verifier;
 mod channels;
 mod engine;
 mod storage;
@@ -195,6 +196,22 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             match guard.channels.get(&p.channel_id) {
                 Some(ch) => Json(json!({ "status": "ok", "channel": ch })),
                 None => Json(json!({ "status": "error", "message": "Channel not found" })),
+            }
+        }
+        RpcRequest::SubmitBatch(envs) => {
+            match batch_verifier::verify_and_fold_batch(&envs) {
+                Ok(receipt) => {
+                    let mut guard = st.engine.lock().await;
+                    let mut queued = 0usize;
+                    for env in &envs {
+                        if guard.submit_tx(env).is_ok() { queued += 1; }
+                    }
+                    Json(json!({ "status": "folded", "queued": queued, "receipt": receipt }))
+                }
+                Err(e) => {
+                    let strikes = st.wall.lock().await.record_dual_strike(&client_ip, "rpc:submitBatch", &e);
+                    Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }))
+                }
             }
         }
         RpcRequest::GetWallStatus => {

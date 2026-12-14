@@ -98,6 +98,8 @@ pub enum RpcRequest {
     SettleChannel(ChannelVoucher),
     #[serde(rename = "getChannel")]
     GetChannel(ChannelIdParam),
+    #[serde(rename = "submitBatch")]
+    SubmitBatch(Vec<SignedEnvelope>),
 }
 
 #[derive(Deserialize, Debug)]
