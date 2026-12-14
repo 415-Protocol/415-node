@@ -1,11 +1,13 @@
 mod engine;
 mod storage;
 mod types;
+mod wall415;
 mod wallet_rpc;
 
-use axum::{extract::State, routing::post, Json, Router};
+use axum::{extract::State, http::HeaderMap, routing::post, Json, Router};
 use tower_http::cors::CorsLayer;
 use engine::SettlementEngine;
+use wall415::Wall415;
 use serde_json::{json, Value};
 use std::{env, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::Mutex, time::interval};
@@ -14,6 +16,7 @@ use types::{Block, RpcRequest};
 #[derive(Clone)]
 struct AppState {
     engine: Arc<Mutex<SettlementEngine>>,
+    wall: Arc<Mutex<Wall415>>,
     db: String,
     peer: Option<String>,
     dev_mode: bool,
@@ -24,9 +27,13 @@ fn get_arg(args: &[String], flag: &str) -> Option<String> {
     args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned())
 }
 
-async fn handle_rpc(State(st): State<AppState>, Json(req): Json<RpcRequest>) -> Json<Value> {
+async fn handle_rpc(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<RpcRequest>) -> Json<Value> {
     match req {
         RpcRequest::SendTx(env) => {
+            let proof_header = headers.get("x-wall415-proof").and_then(|v| v.to_str().ok());
+            if let Err(challenge) = st.wall.lock().await.check_access(&env.tx.sender, proof_header) {
+                return Json(challenge);
+            }
             if let Some(peer_url) = &st.peer {
                 // 1. Validate Dilithium2 signature & fee locally on follower before relaying
                 let valid = {
@@ -36,7 +43,8 @@ async fn handle_rpc(State(st): State<AppState>, Json(req): Json<RpcRequest>) -> 
                     res
                 };
                 if let Err(e) = valid {
-                    return Json(json!({ "status": "error", "message": e }));
+                    let strikes = st.wall.lock().await.record_strike(&env.tx.sender, &e);
+                    return Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }));
                 }
                 // 2. Relay verified transaction to primary validator
                 println!("[GOSSIP] Verified & relaying tx from {} -> {}", env.tx.sender, peer_url);
@@ -57,7 +65,10 @@ async fn handle_rpc(State(st): State<AppState>, Json(req): Json<RpcRequest>) -> 
                         println!("[MEMPOOL] Queued {} (pending: {})", h, guard.mempool.len());
                         Json(json!({ "status": "queued", "tx_hash": h, "fee": env.tx.fee, "pending": guard.mempool.len() }))
                     }
-                    Err(e) => Json(json!({ "status": "error", "message": e })),
+                    Err(e) => {
+                        let strikes = st.wall.lock().await.record_strike(&env.tx.sender, &e);
+                        Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }))
+                    }
                 }
             }
         }
@@ -148,6 +159,9 @@ async fn handle_rpc(State(st): State<AppState>, Json(req): Json<RpcRequest>) -> 
                 "account_count": guard.accounts.len()
             }))
         }
+        RpcRequest::GetWallStatus => {
+            Json(st.wall.lock().await.telemetry())
+        }
         RpcRequest::Faucet(p) => {
             if !st.dev_mode { return Json(json!({ "status": "error", "message": "Faucet disabled (start node with --dev)" })); }
             if let Some(peer_url) = &st.peer {
@@ -223,7 +237,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    let state = AppState { engine: shared, db, peer, dev_mode, http: reqwest::Client::new() };
+    let wall = Arc::new(Mutex::new(Wall415::new()));
+    let state = AppState { engine: shared, wall, db, peer, dev_mode, http: reqwest::Client::new() };
     let app = Router::new().route("/", post(handle_rpc)).layer(CorsLayer::permissive()).with_state(state);
     axum::serve(TcpListener::bind(format!("127.0.0.1:{}", port)).await?, app).await?;
     Ok(())

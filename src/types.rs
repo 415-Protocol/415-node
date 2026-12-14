@@ -89,6 +89,8 @@ pub enum RpcRequest {
     GetWalletAddress,
     #[serde(rename = "walletSend")]
     WalletSend(BrowserSendParam),
+    #[serde(rename = "getWallStatus")]
+    GetWallStatus,
 }
 
 #[derive(Deserialize, Debug)]
