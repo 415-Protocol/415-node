@@ -1,3 +1,4 @@
+use crate::channels::{ChannelVoucher, PaymentChannel, StableAsset};
 use crate::types::{Block, SignedEnvelope};
 use pqcrypto_dilithium::dilithium2::{self, verify_detached_signature};
 use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
@@ -17,13 +18,15 @@ pub struct AccountState {
 pub struct SettlementEngine {
     pub accounts: HashMap<String, AccountState>,
     pub blocks: Vec<Block>,
+    #[serde(default)]
+    pub channels: HashMap<String, PaymentChannel>,
     #[serde(skip)]
     pub mempool: Vec<SignedEnvelope>,
 }
 
 impl SettlementEngine {
     pub fn new() -> Self {
-        Self { accounts: HashMap::new(), blocks: Vec::new(), mempool: Vec::new() }
+        Self { accounts: HashMap::new(), blocks: Vec::new(), channels: HashMap::new(), mempool: Vec::new() }
     }
 
     pub fn derive_address(pk_bytes: &[u8]) -> String {
@@ -160,5 +163,35 @@ impl SettlementEngine {
         }
         self.blocks.push(block);
         Ok(())
+    }
+
+    pub fn open_channel(&mut self, payer: &str, payee: &str, asset: StableAsset, deposit: u64, ttl_secs: u64) -> Result<PaymentChannel, String> {
+        if deposit == 0 { return Err("Deposit must be > 0".into()); }
+        let acc = self.accounts.get_mut(payer).ok_or("Payer not found")?;
+        if acc.balance < deposit { return Err("Insufficient balance for channel deposit".into()); }
+        acc.balance -= deposit;
+        let nonce = acc.nonce;
+        acc.nonce += 1;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let channel_id = PaymentChannel::derive_id(payer, payee, &asset, nonce);
+        let ch = PaymentChannel { channel_id: channel_id.clone(), asset, payer: payer.into(), payee: payee.into(), deposit, spent: 0, seq: 0, expires_at: now + ttl_secs, settled: false };
+        self.channels.insert(channel_id, ch.clone());
+        Ok(ch)
+    }
+
+    pub fn settle_channel(&mut self, voucher: &ChannelVoucher) -> Result<PaymentChannel, String> {
+        let pk_bytes = hex::decode(&voucher.payer_pk_hex).map_err(|_| "Invalid pk hex")?;
+        let derived = Self::derive_address(&pk_bytes);
+        let ch = self.channels.get_mut(&voucher.channel_id).ok_or("Channel not found")?;
+        ch.verify_voucher(voucher, &derived)?;
+        ch.spent = voucher.cumulative_spent;
+        ch.seq = voucher.seq;
+        ch.settled = true;
+        let refund = ch.deposit - ch.spent;
+        let (payer, payee, spent) = (ch.payer.clone(), ch.payee.clone(), ch.spent);
+        let res = ch.clone();
+        self.accounts.entry(payee).or_default().balance += spent;
+        self.accounts.entry(payer).or_default().balance += refund;
+        Ok(res)
     }
 }

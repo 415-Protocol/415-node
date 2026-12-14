@@ -1,3 +1,4 @@
+mod channels;
 mod engine;
 mod storage;
 mod types;
@@ -162,6 +163,39 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                 "pending_txs": guard.mempool.len(),
                 "account_count": guard.accounts.len()
             }))
+        }
+        RpcRequest::OpenChannel(p) => {
+            if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, &p.payer, proof_header) {
+                return Json(challenge);
+            }
+            let mut guard = st.engine.lock().await;
+            match guard.open_channel(&p.payer.to_lowercase(), &p.payee.to_lowercase(), p.asset, p.deposit, p.ttl_secs) {
+                Ok(ch) => {
+                    let _ = storage::save_state(&guard, &st.db);
+                    Json(json!({ "status": "opened", "channel": ch }))
+                }
+                Err(e) => Json(json!({ "status": "error", "message": e })),
+            }
+        }
+        RpcRequest::SettleChannel(v) => {
+            let mut guard = st.engine.lock().await;
+            match guard.settle_channel(&v) {
+                Ok(ch) => {
+                    let _ = storage::save_state(&guard, &st.db);
+                    Json(json!({ "status": "settled", "channel": ch }))
+                }
+                Err(e) => {
+                    let strikes = st.wall.lock().await.record_dual_strike(&client_ip, &v.channel_id, &e);
+                    Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }))
+                }
+            }
+        }
+        RpcRequest::GetChannel(p) => {
+            let guard = st.engine.lock().await;
+            match guard.channels.get(&p.channel_id) {
+                Some(ch) => Json(json!({ "status": "ok", "channel": ch })),
+                None => Json(json!({ "status": "error", "message": "Channel not found" })),
+            }
         }
         RpcRequest::GetWallStatus => {
             Json(st.wall.lock().await.telemetry())

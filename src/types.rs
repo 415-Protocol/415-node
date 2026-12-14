@@ -1,3 +1,4 @@
+use crate::channels::{ChannelVoucher, StableAsset};
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Keccak256};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -91,6 +92,12 @@ pub enum RpcRequest {
     WalletSend(BrowserSendParam),
     #[serde(rename = "getWallStatus")]
     GetWallStatus,
+    #[serde(rename = "openChannel")]
+    OpenChannel(OpenChannelParam),
+    #[serde(rename = "settleChannel")]
+    SettleChannel(ChannelVoucher),
+    #[serde(rename = "getChannel")]
+    GetChannel(ChannelIdParam),
 }
 
 #[derive(Deserialize, Debug)]
@@ -103,4 +110,18 @@ pub struct BrowserSendParam {
 #[derive(Deserialize, Debug)]
 pub struct HashParam {
     pub hash: String,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct OpenChannelParam {
+    pub payer: String,
+    pub payee: String,
+    pub asset: StableAsset,
+    pub deposit: u64,
+    pub ttl_secs: u64,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct ChannelIdParam {
+    pub channel_id: String,
 }
