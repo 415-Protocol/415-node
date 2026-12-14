@@ -57,14 +57,16 @@
   <div class="card" style="border-color: rgba(0, 240, 255, 0.35);">
     <div class="row" style="justify-content:space-between; margin-bottom:0.4rem;">
       <div class="label" style="color:var(--cyan);">05 // WALL-415 (415 Light-Year Quantum + Sequential Keccak256 Shield)</div>
-      <span class="badge" id="wallSurgeBadge">SHIELD ACTIVE • 415-YR CEILING</span>
+      <div class="row" style="margin:0;"><button class="btn-alt" style="padding:0.25rem 0.6rem;font-size:0.72rem;" onclick="simAttack()">Simulate Spoof Attack</button><span class="badge" id="wallSurgeBadge">SHIELD ACTIVE • 415-YR CEILING</span></div>
     </div>
     <div class="grid" style="margin-bottom:0;">
       <div><div class="label">Tracked Entities</div><div class="val mono" style="font-size:1.05rem;" id="wallTracked">-</div></div>
       <div><div class="label">Strikes Issued</div><div class="val mono" style="font-size:1.05rem;color:#f59e0b;" id="wallStrikes">-</div></div>
       <div><div class="label">Attacks Blocked</div><div class="val mono" style="font-size:1.05rem;color:#ef4444;" id="wallBlocked">-</div></div>
       <div><div class="label">Sequential Proofs</div><div class="val mono" style="font-size:1.05rem;color:var(--green);" id="wallVerified">-</div></div>
-    </div>
+      <div id="wallLog" class="mono" style="margin-top:0.6rem;font-size:0.78rem;color:#f59e0b;"></div>
+  </div>
+    <div id="wallLog" class="mono" style="margin-top:0.6rem;font-size:0.78rem;color:#f59e0b;"></div>
   </div>
 
   <div class="card">
@@ -115,6 +117,13 @@
           badge.style.color = data.surge_circuit_breaker_active ? "#ef4444" : "var(--cyan)";
         }
       } catch (_) {}
+    }
+    async function simAttack() {
+      const r = await fetch(document.getElementById("rpcCustom").value, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({method:"sendTx", params:{tx:{sender:"0xdeadbeef00000000000000000000000000000415",recipient:"0x0000000000000000000000000000000000000002",amount:1,fee:150,nonce:1},public_key_hex:"bb".repeat(1312),signature_hex:"cc".repeat(2420)}})});
+      const d = await r.json(); const el = document.getElementById("wallLog");
+      el.style.color = d.code === "WALL415_CHALLENGE" ? "#ef4444" : "#f59e0b";
+      el.textContent = d.code === "WALL415_CHALLENGE" ? `[WALL-415 ENGAGED] ${d.message}` : `[STRIKE] ${d.message}`;
+      refreshWall415();
     }
     setInterval(refreshWall415, 3000);
     setTimeout(refreshWall415, 250);
