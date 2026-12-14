@@ -59,6 +59,10 @@ impl SettlementEngine {
         if env.tx.fee < MIN_TX_FEE {
             return Err(format!("Fee too low: minimum is {}, got {}", MIN_TX_FEE, env.tx.fee));
         }
+        let recip = env.tx.recipient.trim();
+        if recip.len() != 42 || !recip.starts_with("0x") || !recip[2..].chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("Invalid recipient address: must be 0x followed by 40 hex characters".into());
+        }
         let pk_bytes = hex::decode(&env.public_key_hex).map_err(|_| "Invalid PK hex")?;
         let sig_bytes = hex::decode(&env.signature_hex).map_err(|_| "Invalid Sig hex")?;
         let pk: dilithium2::PublicKey = PublicKey::from_bytes(&pk_bytes).map_err(|_| "Bad PK")?;
@@ -71,7 +75,7 @@ impl SettlementEngine {
         let st = self.accounts.get(&env.tx.sender.to_lowercase()).ok_or("Unknown sender")?;
         if env.tx.nonce != expected_nonce { return Err(format!("Bad nonce: expected {}, got {}", expected_nonce, env.tx.nonce)); }
         let total_cost = env.tx.amount.checked_add(env.tx.fee).ok_or("Overflow")?;
-        if st.balance < pending_spent + total_cost { return Err("Insufficient balance for amount + fee".into()); }
+        if st.balance < pending_spent.saturating_add(total_cost) { return Err("Insufficient balance for amount + fee".into()); }
         Ok(tx_hash)
     }
 
@@ -80,7 +84,7 @@ impl SettlementEngine {
         let expected_nonce = self.effective_nonce(&sender) + 1;
         let pending_spent: u64 = self.mempool.iter()
             .filter(|e| e.tx.sender.to_lowercase() == sender)
-            .map(|e| e.tx.amount + e.tx.fee)
+            .map(|e| e.tx.amount.saturating_add(e.tx.fee))
             .sum();
         let tx_hash = self.verify_envelope(env, expected_nonce, pending_spent)?;
         self.mempool.push(env.clone());
