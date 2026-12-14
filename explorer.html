@@ -2,66 +2,85 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>415-PQ-L1 Explorer</title>
+  <title>415-Q1 — Post-Quantum L1 Explorer</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
-    h1 { color: #58a6ff; margin-bottom: 0.25rem; }
-    .sub { color: #8b949e; margin-bottom: 1.5rem; font-size: 0.9rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
-    .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 1rem; margin-bottom: 1.25rem; }
-    .label { font-size: 0.75rem; color: #8b949e; text-transform: uppercase; }
-    .val { font-size: 1.25rem; font-weight: 600; margin-top: 0.25rem; word-break: break-all; }
-    .mono { font-family: ui-monospace, monospace; font-size: 0.85rem; word-break: break-all; }
-    input, button, select { background: #0d1117; color: #e6edf3; border: 1px solid #30363d; padding: 0.5rem 0.75rem; border-radius: 6px; }
-    button { background: #238636; border: none; cursor: pointer; font-weight: 600; }
-    button:hover { background: #2ea043; }
-    .row { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
-    .block-item { border-top: 1px solid #30363d; padding: 0.85rem 0.5rem; }
+    :root { --bg: #050608; --card: #0b0d12; --border: #1e2330; --cyan: #00f0ff; --green: #10b981; --muted: #7c8599; --text: #f1f5f9; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: radial-gradient(circle at top, #0d1322 0%, var(--bg) 55%); color: var(--text); max-width: 1000px; margin: 2rem auto; padding: 0 1.25rem; }
+    .eyebrow { font-family: ui-monospace, monospace; font-size: 0.75rem; letter-spacing: 0.12em; color: var(--cyan); text-transform: uppercase; margin-bottom: 0.4rem; }
+    h1 { font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; margin: 0; background: linear-gradient(90deg, #ffffff, #94a3b8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .sub { color: var(--muted); margin-top: 0.35rem; margin-bottom: 1.75rem; font-size: 0.9rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.1rem; margin-bottom: 1.25rem; box-shadow: 0 4px 24px rgba(0,0,0,0.4); }
+    .label { font-family: ui-monospace, monospace; font-size: 0.72rem; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+    .val { font-size: 1.3rem; font-weight: 700; margin-top: 0.35rem; color: #fff; word-break: break-all; }
+    .mono { font-family: ui-monospace, monospace; font-size: 0.84rem; word-break: break-all; }
+    input, button, select { background: #07090d; color: var(--text); border: 1px solid var(--border); padding: 0.55rem 0.8rem; border-radius: 6px; font-size: 0.85rem; }
+    input:focus, select:focus { outline: none; border-color: var(--cyan); }
+    button { background: var(--cyan); color: #050608; border: none; cursor: pointer; font-weight: 700; transition: opacity 0.15s; }
+    button:hover { opacity: 0.88; }
+    .btn-alt { background: transparent; color: var(--cyan); border: 1px solid var(--cyan); }
+    .row { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; flex-wrap: wrap; align-items: center; }
+    .block-item { border-top: 1px solid var(--border); padding: 0.9rem 0.25rem; }
     .block-header { cursor: pointer; display: flex; justify-content: space-between; gap: 1rem; }
-    .drawer, .tx-box { background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 0.75rem; margin-top: 0.65rem; }
-    .sig-box { background: #090c10; border: 1px solid #21262d; padding: 0.5rem; border-radius: 4px; max-height: 80px; overflow-y: auto; font-size: 0.75rem; color: #79c0ff; margin-top: 0.35rem; }
-    .badge { background: #1f6feb33; color: #58a6ff; border: 1px solid #1f6feb66; padding: 0.15rem 0.45rem; border-radius: 99px; font-size: 0.75rem; }
+    .drawer, .tx-box { background: #07090d; border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem; margin-top: 0.7rem; }
+    .sig-box { background: #040507; border: 1px solid #161b26; padding: 0.55rem; border-radius: 6px; max-height: 80px; overflow-y: auto; font-size: 0.74rem; color: var(--cyan); margin-top: 0.35rem; }
+    .badge { font-family: ui-monospace, monospace; background: rgba(0, 240, 255, 0.08); color: var(--cyan); border: 1px solid rgba(0, 240, 255, 0.28); padding: 0.18rem 0.55rem; border-radius: 4px; font-size: 0.72rem; }
+    a { color: var(--cyan); text-decoration: none; }
   </style>
 </head>
 <body>
-  <div class="row" style="justify-content: space-between; align-items: center;">
-    <div><h1>415-PQ-L1 Explorer</h1><div class="sub">Post-Quantum Verification & Settlement Engine (ML-DSA-44 / Dilithium2)</div></div>
-    <div class="row" style="margin:0"><select id="rpcPreset" onchange="applyPreset()"><option value="http://127.0.0.1:8545">Local Validator (:8545)</option><option value="http://127.0.0.1:8546">Local Follower (:8546)</option><option value="custom">Custom RPC URL</option>--><input id="rpcCustom" class="mono" style="width:220px" value="http://127.0.0.1:8545" onchange="refresh()" /></div><!--
-      <option value="http://127.0.0.1:8545">Primary Validator (:8545)</option>
-      <option value="http://127.0.0.1:8546">Follower Node (:8546)</option>
-    -->
+  <div class="row" style="justify-content: space-between; margin-bottom: 1.5rem;">
+    <div>
+      <div class="eyebrow">415 PROTOCOL // NIST PQC • ML-DSA-44 • STAGE 2 L1</div>
+      <h1>415-Q1 Explorer</h1>
+      <div class="sub" style="margin-bottom:0;">Post-Quantum Verification & Settlement Telemetry · <a href="https://415-protocol.github.io/" target="_blank">Portal & Whitepaper ↗</a></div>
+    </div>
+    <div class="row" style="margin:0;">
+      <select id="rpcPreset" onchange="applyPreset()">
+        <option value="http://127.0.0.1:8545">Local Validator (:8545)</option>
+        <option value="http://127.0.0.1:8546">Local Follower (:8546)</option>
+        <option value="custom">Custom RPC URL</option>
+      </select>
+      <input id="rpcCustom" class="mono" style="width:225px" value="http://127.0.0.1:8545" onchange="refresh()" />
+    </div>
   </div>
 
   <div class="grid">
-    <div class="card"><div class="label">Height</div><div class="val" id="height">-</div></div>
-    <div class="card"><div class="label">Accounts</div><div class="val" id="accounts">-</div></div>
-    <div class="card"><div class="label">Mempool</div><div class="val" id="pending">-</div></div>
-    <div class="card"><div class="label">Scheme</div><div class="val" style="font-size:1rem" id="scheme">-</div></div>
+    <div class="card"><div class="label">01 // Block Height</div><div class="val" id="height">-</div></div>
+    <div class="card"><div class="label">02 // Active Accounts</div><div class="val" id="accounts">-</div></div>
+    <div class="card"><div class="label">03 // Pending Mempool</div><div class="val" id="pending">-</div></div>
+    <div class="card"><div class="label">04 // Signature Rail</div><div class="val" style="font-size:1rem;color:var(--green);" id="scheme">-</div></div>
   </div>
 
-  <div class="card"><div class="label">Latest Keccak256 State Root</div><div class="val mono" id="stateRoot">-</div></div>
+  <div class="card"><div class="label">Latest Keccak256 State Commitment</div><div class="val mono" style="font-size:0.95rem;color:var(--cyan);" id="stateRoot">-</div></div>
 
   <div class="card">
-    <div class="row" style="justify-content:space-between;"><div class="label">PQ Browser Wallet (Dilithium2)</div><div class="mono" id="myWalletInfo" style="color:#7ee787;">Loading...</div></div>
+    <div class="row" style="justify-content:space-between;">
+      <div class="label">Post-Quantum Signer (Dilithium2)</div>
+      <div class="mono" id="myWalletInfo" style="color:var(--green);">Connecting to node...</div>
+    </div>
     <div class="row">
       <input id="sendTo" class="mono" style="flex:2" value="0x742d35cc6634c0532925a3b844bc454e4438f44e" />
       <input id="sendAmt" type="number" style="width:110px" value="25000" />
       <input id="sendFee" type="number" style="width:90px" value="150" />
-      <button onclick="sendFromBrowser()">Sign & Send</button>
-      <button style="background:#1f6feb" onclick="faucetMyWallet()">Faucet (+1M)</button>
+      <button onclick="sendFromBrowser()">Sign & Settle</button>
+      <button class="btn-alt" onclick="faucetMyWallet()">Faucet (+1M)</button>
     </div>
-    <div id="sendStatus" class="mono" style="color:#79c0ff;"></div>
+    <div id="sendStatus" class="mono" style="color:var(--cyan);"></div>
   </div>
 
   <div class="card">
-    <div class="label" style="margin-bottom:0.5rem;">Account Lookup</div>
-    <div class="row"><input id="addrInput" class="mono" style="flex:1" placeholder="0x... address OR 64-char tx hash" /><button onclick="universalSearch()">Search</button></div>
-    <div id="acctResult" class="mono" style="color:#7ee787"></div>
+    <div class="label" style="margin-bottom:0.5rem;">Universal Lookup (Address or 32-Byte Tx Hash)</div>
+    <div class="row">
+      <input id="addrInput" class="mono" style="flex:1" placeholder="0x... address or 64-char tx hash" />
+      <button onclick="universalSearch()">Query</button>
+    </div>
+    <div id="acctResult" class="mono" style="color:var(--green);"></div>
   </div>
 
   <div class="card"><div class="label" style="margin-bottom:0.5rem;">Live Account State</div><div id="accountsTable"></div></div>
 
-  <div class="card"><div class="label" style="margin-bottom:0.5rem;">Latest Blocks (Click to inspect signatures)</div><div id="blocksList"></div></div>
+  <div class="card"><div class="label" style="margin-bottom:0.5rem;">Sealed Blocks & ML-DSA-44 Proofs (Click to inspect)</div><div id="blocksList"></div></div>
   <script src="app.js"></script>
 </body>
 </html>
