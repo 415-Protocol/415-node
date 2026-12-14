@@ -60,3 +60,12 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 - **415-Q1 Live Block Explorer:** https://415-protocol.github.io/415-node/explorer.html
 - **Portal & Whitepaper:** https://415-protocol.github.io/
 - **X (Twitter):** https://x.com/415protocol
+
+## Stage 3 Protocol Modules (`v0.3.3-sdk`)
+
+| Module | File | JSON-RPC Methods | Purpose |
+| :--- | :--- | :--- | :--- |
+| **USDC/EURC Streaming Channels** | `src/channels.rs` | `openChannel`, `settleChannel`, `getChannel` | Off-chain ML-DSA-44 signed micropayment vouchers settled on-chain |
+| **ML-DSA-44 Batch Proof Folding** | `src/batch_verifier.rs` | `submitBatch` | Compresses multi-kilobyte Dilithium2 signature batches into 96-byte commitments |
+| **Validator Staking & Burn Loop** | `src/staking.rs` | `stake`, `unstake`, `getStakingInfo` | Enforces 70% staker rewards, 20% permanent AIZ burn, and 10% PQC R&D treasury |
+| **AI Agent Python SDK** | `sdk/agent_415.py` | `Agent415Client` | Zero-dependency Python 3 client for autonomous AI agents |
