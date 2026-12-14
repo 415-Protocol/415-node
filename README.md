@@ -1,0 +1,51 @@
+# 415-node: Post-Quantum L1 Verification & Settlement Engine
+
+A post-quantum Layer-1 blockchain node, CLI wallet, adversarial security suite, and web block explorer built in Rust using NIST **ML-DSA-44 (CRYSTALS-Dilithium2)** signatures and deterministic **Keccak256** state commitments.
+
+## Architecture Overview
+- **Post-Quantum Cryptography (`pqcrypto-dilithium`):** Verifies 2,420-byte ML-DSA-44 detached signatures and 1,312-byte public keys on every transaction. Addresses are derived via the last 20 bytes of `Keccak256(public_key)`.
+- **Deterministic State Commitments (`src/engine.rs`):** Computes a sorted `Keccak256` state root over all `(address, balance, nonce)` tuples on every sealed block.
+- **Mempool & Fee Economics:** Enforces `MIN_TX_FEE = 100` at mempool admission to prevent post-quantum signature spam, batches valid transactions into periodic 3-second blocks, and credits collected fees to the block proposer.
+- **Multi-Node Sync & Gossip (`src/main.rs`):** Supports primary block producers and follower nodes (`--peer`) that independently re-verify every synced block's signatures and state root while relaying incoming transactions upstream.
+- **Atomic Persistence (`src/storage.rs`):** Writes block history and account states atomically via `.tmp` rename to prevent state corruption on restart.
+
+## Quick Start
+
+### 1. Run Primary Validator Node (`:8545`)
+```bash
+cargo run --bin node-415 -- --port 8545 --db chain_data.json --dev
+```
+
+### 2. Run Follower Sync & Gossip Node (`:8546`)
+```bash
+cargo run --bin node-415 -- --port 8546 --db follower_data.json --peer http://127.0.0.1:8545 --dev
+```
+
+### 3. CLI Wallet Commands (`src/bin/wallet.rs`)
+```bash
+cargo run --bin wallet -- address
+cargo run --bin wallet -- faucet
+cargo run --bin wallet -- send 0x742d35cc6634c0532925a3b844bc454e4438f44e 25000 150
+cargo run --bin wallet -- --rpc http://127.0.0.1:8546 balance
+```
+
+### 4. Run Adversarial Security Audit (`src/bin/security_audit.rs`)
+Tests payload tampering, sender spoofing, `u64` integer overflow, and nonce replay attacks:
+```bash
+cargo run --bin security_audit
+```
+
+### 5. Web Block Explorer (`explorer.html`)
+Open `explorer.html` in any browser to inspect live block heights, Keccak256 state roots, account balances, and full ML-DSA-44 signature hex payloads.
+
+## JSON-RPC API (`POST /`)
+
+| Method | Params | Description |
+| :--- | :--- | :--- |
+| `getChainInfo` | *none* | Returns chain ID, crypto scheme, block height, state root, and mempool count |
+| `getAccounts` | *none* | Returns all active accounts sorted by balance |
+| `getBlock` | `{"number": u64}` | Returns block header, hash, and signed transaction envelopes |
+| `getBalance` | `{"address": "0x..."}` | Returns account balance |
+| `getNonce` | `{"address": "0x..."}` | Returns effective nonce (confirmed + pending mempool) |
+| `sendTx` | `SignedEnvelope` | Validates Dilithium2 signature, fee, and nonce, then queues or gossips tx |
+| `faucet` | `{"address": "0x..."}` | *(Requires `--dev`)* Mints `1,000,000` devnet tokens |

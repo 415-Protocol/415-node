@@ -1,0 +1,217 @@
+mod engine;
+mod storage;
+mod types;
+mod wallet_rpc;
+
+use axum::{extract::State, routing::post, Json, Router};
+use tower_http::cors::CorsLayer;
+use engine::SettlementEngine;
+use serde_json::{json, Value};
+use std::{env, sync::Arc, time::Duration};
+use tokio::{net::TcpListener, sync::Mutex, time::interval};
+use types::{Block, RpcRequest};
+
+#[derive(Clone)]
+struct AppState {
+    engine: Arc<Mutex<SettlementEngine>>,
+    db: String,
+    peer: Option<String>,
+    dev_mode: bool,
+    http: reqwest::Client,
+}
+
+fn get_arg(args: &[String], flag: &str) -> Option<String> {
+    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned())
+}
+
+async fn handle_rpc(State(st): State<AppState>, Json(req): Json<RpcRequest>) -> Json<Value> {
+    match req {
+        RpcRequest::SendTx(env) => {
+            if let Some(peer_url) = &st.peer {
+                // 1. Validate Dilithium2 signature & fee locally on follower before relaying
+                let valid = {
+                    let mut guard = st.engine.lock().await;
+                    let res = guard.submit_tx(&env);
+                    guard.mempool.clear();
+                    res
+                };
+                if let Err(e) = valid {
+                    return Json(json!({ "status": "error", "message": e }));
+                }
+                // 2. Relay verified transaction to primary validator
+                println!("[GOSSIP] Verified & relaying tx from {} -> {}", env.tx.sender, peer_url);
+                match st.http.post(peer_url).json(&json!({ "method": "sendTx", "params": env })).send().await {
+                    Ok(r) => match r.json::<Value>().await {
+                        Ok(mut val) => {
+                            val["relayed_by_peer"] = json!(true);
+                            Json(val)
+                        }
+                        Err(e) => Json(json!({ "status": "error", "message": e.to_string() })),
+                    },
+                    Err(e) => Json(json!({ "status": "error", "message": format!("Relay failed: {}", e) })),
+                }
+            } else {
+                let mut guard = st.engine.lock().await;
+                match guard.submit_tx(&env) {
+                    Ok(h) => {
+                        println!("[MEMPOOL] Queued {} (pending: {})", h, guard.mempool.len());
+                        Json(json!({ "status": "queued", "tx_hash": h, "fee": env.tx.fee, "pending": guard.mempool.len() }))
+                    }
+                    Err(e) => Json(json!({ "status": "error", "message": e })),
+                }
+            }
+        }
+        RpcRequest::GetBalance(p) => {
+            let guard = st.engine.lock().await;
+            let bal = guard.accounts.get(&p.address.to_lowercase()).map(|a| a.balance).unwrap_or(0);
+            Json(json!({ "status": "ok", "address": p.address, "balance": bal }))
+        }
+        RpcRequest::GetNonce(p) => {
+            if let Some(peer_url) = &st.peer {
+                if let Ok(r) = st.http.post(peer_url).json(&json!({ "method": "getNonce", "params": { "address": p.address } })).send().await {
+                    if let Ok(val) = r.json::<Value>().await { return Json(val); }
+                }
+            }
+            let guard = st.engine.lock().await;
+            Json(json!({ "status": "ok", "address": p.address, "nonce": guard.effective_nonce(&p.address) }))
+        }
+        RpcRequest::GetBlock(p) => {
+            let guard = st.engine.lock().await;
+            match guard.blocks.get(p.number as usize) {
+                Some(b) => Json(json!({ "status": "ok", "block": b })),
+                None => Json(json!({ "status": "error", "message": "Block not found" })),
+            }
+        }
+        RpcRequest::GetWalletAddress => {
+            let w = wallet_rpc::load_or_create();
+            Json(json!({ "status": "ok", "address": w.address }))
+        }
+        RpcRequest::WalletSend(param) => {
+            if !st.dev_mode { return Json(json!({ "status": "error", "message": "Remote wallet signing disabled (start node with --dev)" })); }
+            let w = wallet_rpc::load_or_create();
+            let next_nonce = if let Some(peer_url) = &st.peer {
+                match st.http.post(peer_url).json(&json!({ "method": "getNonce", "params": { "address": w.address } })).send().await {
+                    Ok(r) => r.json::<Value>().await.ok().and_then(|v| v["nonce"].as_u64()).unwrap_or(0) + 1,
+                    Err(_) => 1,
+                }
+            } else {
+                st.engine.lock().await.effective_nonce(&w.address) + 1
+            };
+            let env = match wallet_rpc::sign_tx(&param, next_nonce) {
+                Ok(e) => e,
+                Err(e) => return Json(json!({ "status": "error", "message": e })),
+            };
+            if let Some(peer_url) = &st.peer {
+                match st.http.post(peer_url).json(&json!({ "method": "sendTx", "params": env })).send().await {
+                    Ok(r) => return Json(r.json::<Value>().await.unwrap_or(json!({ "status": "error" }))),
+                    Err(e) => return Json(json!({ "status": "error", "message": e.to_string() })),
+                }
+            }
+            let mut guard = st.engine.lock().await;
+            match guard.submit_tx(&env) {
+                Ok(h) => Json(json!({ "status": "queued", "tx_hash": h, "nonce": next_nonce })),
+                Err(e) => Json(json!({ "status": "error", "message": e })),
+            }
+        }
+        RpcRequest::GetAccounts => {
+            let guard = st.engine.lock().await;
+            let mut list: Vec<Value> = guard.accounts.iter().map(|(addr, acc)| {
+                json!({ "address": addr, "balance": acc.balance, "nonce": acc.nonce })
+            }).collect();
+            list.sort_by(|a, b| b["balance"].as_u64().cmp(&a["balance"].as_u64()));
+            Json(json!({ "status": "ok", "accounts": list }))
+        }
+        RpcRequest::GetChainInfo => {
+            let guard = st.engine.lock().await;
+            let tip = guard.blocks.last().unwrap();
+            Json(json!({
+                "status": "ok",
+                "chain_id": "415-pq-l1",
+                "crypto_scheme": "ML-DSA-44 (Dilithium2)",
+                "height": tip.header.number,
+                "latest_block_hash": tip.block_hash,
+                "latest_state_root": tip.header.state_root,
+                "pending_txs": guard.mempool.len(),
+                "account_count": guard.accounts.len()
+            }))
+        }
+        RpcRequest::Faucet(p) => {
+            if !st.dev_mode { return Json(json!({ "status": "error", "message": "Faucet disabled (start node with --dev)" })); }
+            if let Some(peer_url) = &st.peer {
+                if let Ok(r) = st.http.post(peer_url).json(&json!({ "method": "faucet", "params": { "address": p.address } })).send().await {
+                    if let Ok(val) = r.json::<Value>().await { return Json(val); }
+                }
+            }
+            let mut guard = st.engine.lock().await;
+            let b = guard.mint_faucet(&p.address, 1_000_000);
+            let _ = storage::save_state(&guard, &st.db);
+            Json(json!({ "status": "minted", "block": b.header.number }))
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = env::args().collect();
+    let port = get_arg(&args, "--port").unwrap_or_else(|| "8545".into());
+    let db = get_arg(&args, "--db").unwrap_or_else(|| "chain_data.json".into());
+    let peer = get_arg(&args, "--peer");
+    let dev_mode = args.iter().any(|a| a == "--dev");
+    let validator = get_arg(&args, "--validator").unwrap_or_else(|| "0x1111111111111111111111111111111111111415".into());
+
+    let mut engine = storage::load_or_init(&db).unwrap_or_else(SettlementEngine::new);
+    if engine.blocks.is_empty() && peer.is_none() {
+        engine.init_genesis();
+        storage::save_state(&engine, &db)?;
+    }
+
+    let shared = Arc::new(Mutex::new(engine));
+    let bg_engine = Arc::clone(&shared);
+    let bg_db = db.clone();
+
+    if let Some(peer_url) = peer.clone() {
+        println!("Follower node on :{} syncing & gossiping with {}", port, peer_url);
+        tokio::spawn(async move {
+            let client = reqwest::Client::new();
+            let mut ticker = interval(Duration::from_secs(2));
+            loop {
+                ticker.tick().await;
+                let next_num = bg_engine.lock().await.blocks.len() as u64;
+                if let Ok(resp) = client.post(&peer_url).json(&json!({ "method": "getBlock", "params": { "number": next_num } })).send().await {
+                    if let Ok(val) = resp.json::<Value>().await {
+                        if val["status"] == "ok" {
+                            if let Ok(block) = serde_json::from_value::<Block>(val["block"].clone()) {
+                                let mut guard = bg_engine.lock().await;
+                                match guard.apply_remote_block(block) {
+                                    Ok(_) => {
+                                        let _ = storage::save_state(&guard, &bg_db);
+                                        println!("[SYNCED] Block #{} | State Root: {}", next_num, guard.blocks.last().unwrap().header.state_root);
+                                    }
+                                    Err(e) => eprintln!("[SYNC ERROR] Block #{}: {}", next_num, e),
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    } else {
+        println!("Primary validator on :{} | Rewards -> {}", port, validator);
+        tokio::spawn(async move {
+            let mut ticker = interval(Duration::from_secs(3));
+            loop {
+                ticker.tick().await;
+                let mut guard = bg_engine.lock().await;
+                if let Some((b, fees)) = guard.seal_block(&validator) {
+                    let _ = storage::save_state(&guard, &bg_db);
+                    println!("[BLOCK #{}] Sealed {} txs | Validator Fees: +{} | Root: {}", b.header.number, b.transactions.len(), fees, b.header.state_root);
+                }
+            }
+        });
+    }
+
+    let state = AppState { engine: shared, db, peer, dev_mode, http: reqwest::Client::new() };
+    let app = Router::new().route("/", post(handle_rpc)).layer(CorsLayer::permissive()).with_state(state);
+    axum::serve(TcpListener::bind(format!("127.0.0.1:{}", port)).await?, app).await?;
+    Ok(())
+}

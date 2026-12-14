@@ -1,0 +1,128 @@
+const openBlocks = new Set([3]);
+let myAddress = '';
+const rpc = () => document.getElementById('rpcSelect').value;
+
+async function callRpc(method, params) {
+  const res = await fetch(rpc(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params ? { method, params } : { method })
+  });
+  return res.json();
+}
+
+async function initWallet() {
+  const w = await callRpc('getWalletAddress');
+  if (w.status === 'ok') {
+    myAddress = w.address;
+    const b = await callRpc('getBalance', { address: myAddress });
+    document.getElementById('myWalletInfo').textContent = `${myAddress} · Bal: ${(b.balance || 0).toLocaleString()}`;
+  }
+}
+
+async function sendFromBrowser() {
+  const recipient = document.getElementById('sendTo').value.trim();
+  const amount = Number(document.getElementById('sendAmt').value);
+  const fee = Number(document.getElementById('sendFee').value);
+  document.getElementById('sendStatus').textContent = 'Signing with Dilithium2 & broadcasting...';
+  const res = await callRpc('walletSend', { recipient, amount, fee });
+  document.getElementById('sendStatus').textContent = JSON.stringify(res);
+  refresh();
+}
+
+async function faucetMyWallet() {
+  if (!myAddress) await initWallet();
+  document.getElementById('sendStatus').textContent = JSON.stringify(await callRpc('faucet', { address: myAddress }));
+  refresh();
+}
+
+function toggleBlock(num) {
+  openBlocks.has(num) ? openBlocks.delete(num) : openBlocks.add(num);
+  refresh();
+}
+
+function renderTx(env, idx) {
+  const tx = env.tx;
+  return `<div class="tx-box">
+    <div style="display:flex;justify-content:space-between;margin-bottom:0.4rem;">
+      <strong>Tx #${idx + 1} · Nonce ${tx.nonce}</strong>
+      <span class="badge">ML-DSA-44 (${env.signature_hex.length / 2}B sig / ${env.public_key_hex.length / 2}B pk)</span>
+    </div>
+    <div class="mono" style="color:#8b949e;">From: <span style="color:#e6edf3">${tx.sender}</span></div>
+    <div class="mono" style="color:#8b949e;">To:   <span style="color:#e6edf3">${tx.recipient}</span></div>
+    <div class="mono" style="margin-top:0.35rem;color:#7ee787;">Amount: ${tx.amount.toLocaleString()} · Fee: ${tx.fee.toLocaleString()}</div>
+    <div class="label" style="margin-top:0.5rem;">Dilithium2 Signature (Hex)</div>
+    <div class="mono sig-box">${env.signature_hex}</div>
+    <div class="label" style="margin-top:0.5rem;">Dilithium2 Public Key (Hex)</div>
+    <div class="mono sig-box" style="color:#d2a8ff;">${env.public_key_hex}</div>
+  </div>`;
+}
+
+async function refresh() {
+  try {
+    await initWallet();
+    const info = await callRpc('getChainInfo');
+    if (info.status !== 'ok') return;
+    document.getElementById('height').textContent = '#' + info.height;
+    document.getElementById('accounts').textContent = info.account_count;
+    document.getElementById('pending').textContent = info.pending_txs;
+    document.getElementById('scheme').textContent = info.crypto_scheme;
+    document.getElementById('stateRoot').textContent = info.latest_state_root;
+
+    let html = '';
+    for (let i = info.height; i >= Math.max(0, info.height - 9); i--) {
+      const bRes = await callRpc('getBlock', { number: i });
+      if (bRes.status !== 'ok') continue;
+      const b = bRes.block;
+      const isOpen = openBlocks.has(b.header.number);
+      const txsHtml = b.transactions.length
+        ? b.transactions.map(renderTx).join('')
+        : `<div class="tx-box mono" style="color:#8b949e;">${b.header.faucet_mint ? 'Faucet Mint: +' + b.header.faucet_mint[1].toLocaleString() : 'Genesis Block'}</div>`;
+
+      html += `<div class="block-item">
+        <div class="block-header" onclick="toggleBlock(${b.header.number})">
+          <div><strong>Block #${b.header.number}</strong> · Txs: ${b.transactions.length} · <span class="mono">${b.block_hash}</span>
+          <div class="mono" style="color:#8b949e;margin-top:0.25rem;">State Root: ${b.header.state_root}</div></div>
+          <span class="badge">${isOpen ? '▲ Collapse' : '▼ Inspect'}</span>
+        </div>
+        ${isOpen ? `<div class="drawer">
+          <div class="mono" style="color:#8b949e;">Parent: <span style="color:#e6edf3">${b.header.parent_hash}</span></div>
+          <div class="mono" style="color:#8b949e;">Proposer: <span style="color:#e6edf3">${b.header.proposer}</span></div>
+          ${txsHtml}
+        </div>` : ''}
+      </div>`;
+    }
+    document.getElementById('blocksList').innerHTML = html;
+  } catch (_) { document.getElementById('stateRoot').textContent = 'Node offline on ' + rpc(); }
+}
+
+async function checkAccount() {
+  const address = document.getElementById('addrInput').value.trim();
+  const [b, n] = await Promise.all([callRpc('getBalance', { address }), callRpc('getNonce', { address })]);
+  document.getElementById('acctResult').textContent = `Balance: ${b.balance} | Nonce: ${n.nonce}`;
+}
+
+refresh();
+setInterval(refresh, 3000);
+
+async function refreshAccounts() {
+  const res = await callRpc('getAccounts');
+  if (res.status !== 'ok') return;
+  const rows = res.accounts.map(a => {
+    const tag = a.address === myAddress ? ' <span class="badge">My Wallet</span>'
+      : a.address.endsWith('1415') ? ' <span class="badge" style="color:#d2a8ff;border-color:#d2a8ff66;">Validator</span>' : '';
+    return `<tr style="border-top:1px solid #30363d;">
+      <td class="mono" style="padding:0.5rem 0;">${a.address}${tag}</td>
+      <td class="mono" style="text-align:right;color:#7ee787;">${a.balance.toLocaleString()}</td>
+      <td class="mono" style="text-align:right;color:#8b949e;">${a.nonce}</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('accountsTable').innerHTML = `<table style="width:100%;border-collapse:collapse;">
+    <thead><tr style="color:#8b949e;font-size:0.75rem;text-transform:uppercase;">
+      <th style="text-align:left;padding-bottom:0.4rem;">Address</th>
+      <th style="text-align:right;padding-bottom:0.4rem;">Balance</th>
+      <th style="text-align:right;padding-bottom:0.4rem;">Nonce</th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
+}
+setInterval(refreshAccounts, 3000);
+refreshAccounts();

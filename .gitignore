@@ -1,0 +1,6 @@
+/target
+chain_data.json
+follower_data.json
+wallet.json
+sample_tx.json
+*.tmp
