@@ -54,6 +54,19 @@
 
   <div class="card"><div class="label">Latest Keccak256 State Commitment</div><div class="val mono" style="font-size:0.95rem;color:var(--cyan);" id="stateRoot">-</div></div>
 
+  <div class="card" style="border-color: rgba(0, 240, 255, 0.35);">
+    <div class="row" style="justify-content:space-between; margin-bottom:0.4rem;">
+      <div class="label" style="color:var(--cyan);">05 // WALL-415 (415 Light-Year Quantum + Sequential Keccak256 Shield)</div>
+      <span class="badge" id="wallSurgeBadge">SHIELD ACTIVE • 415-YR CEILING</span>
+    </div>
+    <div class="grid" style="margin-bottom:0;">
+      <div><div class="label">Tracked Entities</div><div class="val mono" style="font-size:1.05rem;" id="wallTracked">-</div></div>
+      <div><div class="label">Strikes Issued</div><div class="val mono" style="font-size:1.05rem;color:#f59e0b;" id="wallStrikes">-</div></div>
+      <div><div class="label">Attacks Blocked</div><div class="val mono" style="font-size:1.05rem;color:#ef4444;" id="wallBlocked">-</div></div>
+      <div><div class="label">Sequential Proofs</div><div class="val mono" style="font-size:1.05rem;color:var(--green);" id="wallVerified">-</div></div>
+    </div>
+  </div>
+
   <div class="card">
     <div class="row" style="justify-content:space-between;">
       <div class="label">Post-Quantum Signer (Dilithium2)</div>
@@ -82,5 +95,29 @@
 
   <div class="card"><div class="label" style="margin-bottom:0.5rem;">Sealed Blocks & ML-DSA-44 Proofs (Click to inspect)</div><div id="blocksList"></div></div>
   <script src="app.js"></script>
+  <script>
+    async function refreshWall415() {
+      const rpcUrl = document.getElementById("rpcCustom").value;
+      try {
+        const res = await fetch(rpcUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ method: "getWallStatus" })
+        });
+        const data = await res.json();
+        if (data.status === "ok") {
+          document.getElementById("wallTracked").textContent = `${data.tracked_entities} / ${data.max_tracked_capacity}`;
+          document.getElementById("wallStrikes").textContent = data.total_strikes_issued;
+          document.getElementById("wallBlocked").textContent = data.total_requests_blocked;
+          document.getElementById("wallVerified").textContent = data.total_proofs_verified;
+          const badge = document.getElementById("wallSurgeBadge");
+          badge.textContent = data.surge_circuit_breaker_active ? "SURGE BREAKER ENGAGED" : "SHIELD ACTIVE • 415-YR CEILING";
+          badge.style.color = data.surge_circuit_breaker_active ? "#ef4444" : "var(--cyan)";
+        }
+      } catch (_) {}
+    }
+    setInterval(refreshWall415, 3000);
+    setTimeout(refreshWall415, 250);
+  </script>
 </body>
 </html>
