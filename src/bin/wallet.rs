@@ -52,6 +52,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     match args.get(1).map(|s| s.as_str()) {
         Some("address") => println!("Address: {}", wallet.address),
+        Some("keygen") => {
+            let (pk, sk) = keypair();
+            let address = format!("0x{}", hex::encode(&Keccak256::digest(pk.as_bytes())[12..]));
+            println!("{}", json!({
+                "address": address,
+                "public_key_hex": hex::encode(pk.as_bytes()),
+                "secret_key_hex": hex::encode(sk.as_bytes()),
+            }));
+        }
+        Some("sign-digest") => {
+            let sk_hex = args.get(2).expect("Usage: wallet sign-digest <secret_key_hex> <digest_hex>");
+            let msg_hex = args.get(3).expect("Usage: wallet sign-digest <secret_key_hex> <digest_hex>");
+            let sk = SecretKey::from_bytes(&hex::decode(sk_hex)?).expect("Invalid secret key hex");
+            let msg = hex::decode(msg_hex.trim_start_matches("0x"))?;
+            let sig = detached_sign(&msg, &sk);
+            println!("{}", hex::encode(sig.as_bytes()));
+        }
         Some("faucet") => {
             let res: Value = client.post(&rpc_url).json(&json!({ "method": "faucet", "params": { "address": wallet.address } })).send().await?.json().await?;
             println!("{}", res);

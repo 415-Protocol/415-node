@@ -4,6 +4,52 @@ import time
 import urllib.request
 
 
+def _pure_python_keccak256(data: bytes) -> bytes:
+    RC = [
+        0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
+        0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+        0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
+        0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
+        0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
+        0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+    ]
+    R = (
+        (0, 36, 3, 41, 18),
+        (1, 44, 10, 45, 2),
+        (62, 6, 43, 15, 61),
+        (28, 55, 25, 21, 56),
+        (27, 20, 39, 8, 14),
+    )
+    M64 = (1 << 64) - 1
+    rot = lambda x, n: ((x << n) | (x >> (64 - n))) & M64
+    rate = 136
+    padded = bytearray(data) + b"\x01"
+    while len(padded) % rate != rate - 1:
+        padded.append(0)
+    padded.append(0x80)
+    S = [[0] * 5 for _ in range(5)]
+    for off in range(0, len(padded), rate):
+        for i in range(rate // 8):
+            w = int.from_bytes(padded[off + i * 8 : off + (i + 1) * 8], "little")
+            S[i % 5][i // 5] ^= w
+        for rc in RC:
+            C = [S[x][0] ^ S[x][1] ^ S[x][2] ^ S[x][3] ^ S[x][4] for x in range(5)]
+            D = [C[(x - 1) % 5] ^ rot(C[(x + 1) % 5], 1) for x in range(5)]
+            S = [[S[x][y] ^ D[x] for y in range(5)] for x in range(5)]
+            B = [[0] * 5 for _ in range(5)]
+            for x in range(5):
+                for y in range(5):
+                    B[y][(2 * x + 3 * y) % 5] = rot(S[x][y], R[x][y])
+            for x in range(5):
+                for y in range(5):
+                    S[x][y] = B[x][y] ^ ((~B[(x + 1) % 5][y]) & B[(x + 2) % 5][y])
+            S[0][0] ^= rc
+    out = bytearray()
+    for i in range(4):
+        out.extend(S[i % 5][i // 5].to_bytes(8, "little"))
+    return bytes(out)
+
+
 def _keccak256(data: bytes) -> bytes:
     """Compute Keccak-256 (Ethereum/415 standard, distinct from NIST SHA3-256)."""
     try:
@@ -15,10 +61,8 @@ def _keccak256(data: bytes) -> bytes:
         try:
             import sha3
             return sha3.keccak_256(data).digest()
-        except ImportError as exc:
-            raise RuntimeError(
-                "Keccak256 library required for digest helpers. Install via: pip install pycryptodome"
-            ) from exc
+        except ImportError:
+            return _pure_python_keccak256(data)
 
 
 class Agent415Client:
@@ -100,6 +144,26 @@ class Agent415Client:
             buf.extend(recipient.lower().encode())
         buf.extend(int(grant["expires_at"]).to_bytes(8, "little"))
         buf.extend(int(grant["nonce"]).to_bytes(8, "little"))
+        if grant.get("require_proof"):
+            buf.extend(b"REQUIRE-PROOF")
+        return _keccak256(bytes(buf))
+
+    @staticmethod
+    def agent_tx_digest(
+        session_id: str,
+        recipient: str,
+        amount: int,
+        fee: int,
+        proof_id: str = None,
+    ) -> bytes:
+        """Exact 32-byte digest signed by ML-DSA-44 agent key for sendAgentTx."""
+        buf = bytearray(b"415-AGENT-TX-V1")
+        buf.extend(session_id.encode())
+        buf.extend(recipient.lower().encode())
+        buf.extend(int(amount).to_bytes(8, "little"))
+        buf.extend(int(fee).to_bytes(8, "little"))
+        if proof_id:
+            buf.extend(proof_id.lower().encode())
         return _keccak256(bytes(buf))
 
     # ---------------------------------------------------------
@@ -226,6 +290,9 @@ class Agent415Client:
                 "owner_signature_hex": owner_signature_hex,
             },
         )
+
+    def get_tx(self, tx_hash: str):
+        return self.call("getTx", {"hash": tx_hash})
 
     def get_session_key(self, session_id: str):
         return self.call("getSessionKey", {"session_id": session_id})
