@@ -1,3 +1,4 @@
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const openBlocks = new Set([3]);
 let myAddress = '';
 const rpc = () => document.getElementById('rpcCustom').value.trim();
@@ -49,13 +50,13 @@ function renderTx(env, idx) {
       <strong>Tx #${idx + 1} · Nonce ${tx.nonce}</strong>
       <span class="badge">ML-DSA-44 (${env.signature_hex.length / 2}B sig / ${env.public_key_hex.length / 2}B pk)</span>
     </div>
-    <div class="mono" style="color:#8b949e;">From: <span style="color:#e6edf3">${tx.sender}</span></div>
-    <div class="mono" style="color:#8b949e;">To:   <span style="color:#e6edf3">${tx.recipient}</span></div>
+    <div class="mono" style="color:#8b949e;">From: <span style="color:#e6edf3">${esc(tx.sender)}</span></div>
+    <div class="mono" style="color:#8b949e;">To:   <span style="color:#e6edf3">${esc(tx.recipient)}</span></div>
     <div class="mono" style="margin-top:0.35rem;color:#7ee787;">Amount: ${tx.amount.toLocaleString()} · Fee: ${tx.fee.toLocaleString()}</div>
     <div class="label" style="margin-top:0.5rem;">Dilithium2 Signature (Hex)</div>
-    <div class="mono sig-box">${env.signature_hex}</div>
+    <div class="mono sig-box">${esc(env.signature_hex)}</div>
     <div class="label" style="margin-top:0.5rem;">Dilithium2 Public Key (Hex)</div>
-    <div class="mono sig-box" style="color:#d2a8ff;">${env.public_key_hex}</div>
+    <div class="mono sig-box" style="color:#d2a8ff;">${esc(env.public_key_hex)}</div>
   </div>`;
 }
 
@@ -82,13 +83,13 @@ async function refresh() {
 
       html += `<div class="block-item">
         <div class="block-header" onclick="toggleBlock(${b.header.number})">
-          <div><strong>Block #${b.header.number}</strong> · Txs: ${b.transactions.length} · <span class="mono">${b.block_hash}</span>
-          <div class="mono" style="color:#8b949e;margin-top:0.25rem;">State Root: ${b.header.state_root}</div></div>
+          <div><strong>Block #${b.header.number}</strong> · Txs: ${b.transactions.length} · <span class="mono">${esc(b.block_hash)}</span>
+          <div class="mono" style="color:#8b949e;margin-top:0.25rem;">State Root: ${esc(b.header.state_root)}</div></div>
           <span class="badge">${isOpen ? '▲ Collapse' : '▼ Inspect'}</span>
         </div>
         ${isOpen ? `<div class="drawer">
-          <div class="mono" style="color:#8b949e;">Parent: <span style="color:#e6edf3">${b.header.parent_hash}</span></div>
-          <div class="mono" style="color:#8b949e;">Proposer: <span style="color:#e6edf3">${b.header.proposer}</span></div>
+          <div class="mono" style="color:#8b949e;">Parent: <span style="color:#e6edf3">${esc(b.header.parent_hash)}</span></div>
+          <div class="mono" style="color:#8b949e;">Proposer: <span style="color:#e6edf3">${esc(b.header.proposer)}</span></div>
           ${txsHtml}
         </div>` : ''}
       </div>`;
@@ -113,7 +114,7 @@ async function refreshAccounts() {
     const tag = a.address === myAddress ? ' <span class="badge">My Wallet</span>'
       : a.address.endsWith('1415') ? ' <span class="badge" style="color:#d2a8ff;border-color:#d2a8ff66;">Validator</span>' : '';
     return `<tr style="border-top:1px solid #30363d;">
-      <td class="mono" style="padding:0.5rem 0;">${a.address}${tag}</td>
+      <td class="mono" style="padding:0.5rem 0;">${esc(a.address)}${tag}</td>
       <td class="mono" style="text-align:right;color:#7ee787;">${a.balance.toLocaleString()}</td>
       <td class="mono" style="text-align:right;color:#8b949e;">${a.nonce}</td>
     </tr>`;

@@ -15,6 +15,17 @@ class Agent415Client:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read().decode())
 
+    @staticmethod
+    def channel_voucher_digest(channel_id, cumulative_spent, seq, chain_id="415-pq-l1"):
+        import hashlib
+        h = hashlib.sha3_256()
+        h.update(b"415-STAGE3-CHANNEL-V1")
+        h.update(chain_id.encode())
+        h.update(channel_id.encode())
+        h.update(int(cumulative_spent).to_bytes(8, "little"))
+        h.update(int(seq).to_bytes(8, "little"))
+        return h.digest()
+
     def chain_info(self): return self.call("getChainInfo")
     def faucet(self, address): return self.call("faucet", {"address": address})
     def balance(self, address): return self.call("getBalance", {"address": address})
