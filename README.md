@@ -64,7 +64,7 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 | `faucet` | `{"address": "0x..."}` | *(Requires `--dev`)* Mints `1,000,000` devnet tokens |
 
 
-| `getTx` | `{"hash": "0x..."}` | Looks up a confirmed transaction by its 32-byte Keccak256 hash |
+| `getTx` | `{"hash": "0x..."}` | Looks up a confirmed L1 transaction or proof-gated `agent_settlement` receipt by its 32-byte Keccak256 hash |
 
 ## 415 Protocol Ecosystem
 - **Stage 1 MVA (EVM Intent & zkTLS Contracts):** https://github.com/415-Protocol/intent-settlement-mva
@@ -77,7 +77,8 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 
 ### 1. Post-Quantum ZK Proofs & Scoped AI Agent Sessions
 * **zkTLS-PQ & zkSTARK-PQ Verifier (`src/zk_verifier.rs`):** Verifies post-quantum FRI hash-commitment traces bound to ML-DSA-44 prover signatures (`148 µs` zkTLS-PQ / `159 µs` zkSTARK-PQ on live testnet).
-* **Scoped Agent Session Keys (`src/session_keys.rs`):** Enables human owners to delegate ML-DSA-44 sub-keys with strict `spend_cap`, `allowed_recipients`, and `expires_at` guardrails enforced at settlement.
+* **Proof-Gated Agent Session Keys (`src/session_keys.rs`):** Enables human owners to delegate ML-DSA-44 sub-keys with strict `spend_cap`, `allowed_recipients`, `expires_at`, and optional `require_proof` guardrails—requiring a single-use, prover-authenticated `proof_id` (`zkTLS-PQ` or `zkSTARK-PQ`) bound to the session owner or agent before funds settle.
+* **Verifiable Autonomous Agent Demo (`examples/verifiable_agent_demo.py`):** Zero-dependency Python 3 workflow demonstrating `verifyZkTls` -> `registerSessionKey(require_proof=True)` -> unproven spend rejection -> atomic proof-gated `sendAgentTx` -> `getTx` receipt verification (`python3 examples/verifiable_agent_demo.py`).
 * **Live Stage 3 Audit Suite (`src/bin/stage3_audit.rs`):** `cargo run --release --bin stage3_audit`
 
 | JSON-RPC Method | Params | Description |
@@ -86,8 +87,9 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 | `verifyZkStark` | `ZkStarkProofParam` | Verifies an ML-DSA-44 + FRI zkSTARK execution proof and stores an on-chain receipt |
 | `getProof` | `{"proof_id": "0x..."}` | Retrieves a verified `zkTLS-PQ` or `zkSTARK-PQ` receipt with latency telemetry |
 | `registerSessionKey` | `RegisterSessionParam` | Registers an owner-signed scoped AI agent session key on-chain |
-| `sendAgentTx` | `AgentTxParam` | Executes an agent-signed transfer enforced against session spend cap & allowlist |
-| `getSessionKey` | `{"session_id": "0x..."}` | Inspects active session key guardrails, spend usage, and expiration |
+| `sendAgentTx` | `AgentTxParam` | Executes an agent-signed transfer enforced against session spend cap, allowlist, and optional `proof_id` nullification |
+| `getSessionKey` | `{"session_id": "0x..."}` | Inspects active session key guardrails (`require_proof`), spend usage, and expiration |
+| `runStage3Demo` | *none* | Executes an interactive end-to-end `zkTLS-PQ` + proof-gated agent settlement demo (powers the `Run Live Proof-Gated Demo` button in `explorer.html`) |
 
 ### 2. Core Stage 3 Settlement & SDK Rails
 
