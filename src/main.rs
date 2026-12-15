@@ -118,9 +118,6 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             Json(json!({ "status": "ok", "address": w.address }))
         }
         RpcRequest::RunStage3Demo => {
-            if !st.dev_mode {
-                return Json(json!({ "status": "error", "message": "Demo requires --dev mode" }));
-            }
             use pqcrypto_dilithium::dilithium2::{detached_sign, keypair, SecretKey};
             use pqcrypto_traits::sign::{DetachedSignature, PublicKey as PkTrait, SecretKey as SkTrait};
             use sha3::{Digest, Keccak256};
