@@ -2,6 +2,7 @@ import subprocess, time, urllib.request
 from fastapi import Request, Response
 import gradio as gr
 import spaces
+import uvicorn
 
 subprocess.Popen(["./node-415", "--port", "8545", "--db", "/tmp/chain_data.json"])
 time.sleep(1)
@@ -12,7 +13,9 @@ def ping_node(msg="getChainInfo"):
 
 demo = gr.Interface(fn=ping_node, inputs="text", outputs="text", title="415-Protocol Post-Quantum L1 RPC")
 
-@demo.app.options("/rpc")
+app = gr.routes.App.create_app(demo)
+
+@app.options("/rpc")
 async def options_rpc():
     return Response(status_code=204, headers={
         "Access-Control-Allow-Origin": "*",
@@ -20,7 +23,7 @@ async def options_rpc():
         "Access-Control-Allow-Headers": "Content-Type, X-Wall415-Proof",
     })
 
-@demo.app.post("/rpc")
+@app.post("/rpc")
 async def post_rpc(request: Request):
     body = await request.body()
     fwd_ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "127.0.0.1").split(",")[0].strip()
@@ -37,4 +40,4 @@ async def post_rpc(request: Request):
         )
 
 if __name__ == "__main__":
-    demo.launch(server_name="0.0.0.0", server_port=7860, ssr_mode=False)
+    uvicorn.run(app, host="0.0.0.0", port=7860)
