@@ -179,6 +179,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             }))
         }
         RpcRequest::OpenChannel(p) => {
+            if !st.dev_mode { return Json(json!({ "status": "error", "message": "Unsigned openChannel disabled on public testnet (requires --dev)" })); }
             if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, &p.payer, proof_header) {
                 return Json(challenge);
             }
@@ -219,8 +220,6 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                     for env in &envs {
                         if guard.submit_tx(env).is_ok() { queued += 1; }
                     }
-                    let (_, _, rnd) = guard.staking.distribute_fees(receipt.total_fees);
-                    guard.accounts.entry(staking::PQC_RND_TREASURY.into()).or_default().balance += rnd;
                     Json(json!({ "status": "folded", "queued": queued, "receipt": receipt }))
                 }
                 Err(e) => {
@@ -230,6 +229,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             }
         }
         RpcRequest::Stake(p) => {
+            if !st.dev_mode { return Json(json!({ "status": "error", "message": "Unsigned stake disabled on public testnet (requires --dev)" })); }
             let mut g = st.engine.lock().await;
             match g.stake_validator(&p.address.to_lowercase(), p.amount) {
                 Ok(tot) => { let _ = storage::save_state(&g, &st.db); Json(json!({ "status": "staked", "staked": tot })) }
@@ -237,6 +237,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             }
         }
         RpcRequest::Unstake(p) => {
+            if !st.dev_mode { return Json(json!({ "status": "error", "message": "Unsigned unstake disabled on public testnet (requires --dev)" })); }
             let mut g = st.engine.lock().await;
             match g.unstake_validator(&p.address.to_lowercase(), p.amount) {
                 Ok(rem) => { let _ = storage::save_state(&g, &st.db); Json(json!({ "status": "unstaked", "remaining": rem })) }
