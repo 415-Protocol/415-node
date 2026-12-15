@@ -150,6 +150,9 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
         RpcRequest::GetTx(p) => {
             let target = p.hash.to_lowercase();
             let guard = st.engine.lock().await;
+            if let Some(rec) = guard.agent_txs.get(&target) {
+                return Json(json!({ "status": "ok", "tx_type": "agent_settlement", "settlement": rec }));
+            }
             for b in &guard.blocks {
                 for env in &b.transactions {
                     let h = format!("0x{}", hex::encode(env.tx.hash()));

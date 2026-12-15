@@ -134,7 +134,12 @@ async function universalSearch() {
   if (!q) return;
   if (q.length === 66) {
     const res = await callRpc('getTx', { hash: q });
-    if (res.status === 'ok') {
+    if (res.status === 'ok' && res.tx_type === 'agent_settlement' && res.settlement) {
+      const s = res.settlement;
+      const badge = s.proof_id ? `<span class="badge" style="color:#10b981;border-color:#10b98166;">✓ PROOF-GATED</span>` : `<span class="badge" style="color:#c084fc;">AGENT TX</span>`;
+      const proofLine = s.proof_id ? `<br>Bound ZK Proof: <b style="color:#10b981;">${esc(s.proof_id)}</b>` : '';
+      document.getElementById('acctResult').innerHTML = `<div class="tx-box" style="border-color:#10b98166;">${badge} Amount: <b>${s.amount}</b> (fee: ${s.fee}) · Session: ${esc(s.session_id)}<br>Agent: ${esc(s.agent)} → Recipient: ${esc(s.recipient)}${proofLine}</div>`;
+    } else if (res.status === 'ok') {
       openBlocks.add(res.block_number);
       document.getElementById('acctResult').textContent = `Found Tx in Block #${res.block_number} (${res.block_hash}) — expanded below!`;
       refresh();

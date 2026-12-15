@@ -17,6 +17,19 @@ pub struct AccountState {
     pub nonce: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentSettlementRecord {
+    pub tx_hash: String,
+    pub session_id: String,
+    pub owner: String,
+    pub agent: String,
+    pub recipient: String,
+    pub amount: u64,
+    pub fee: u64,
+    pub proof_id: Option<String>,
+    pub settled_at: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct SettlementEngine {
     pub accounts: HashMap<String, AccountState>,
@@ -31,6 +44,8 @@ pub struct SettlementEngine {
     pub verified_proofs: HashMap<String, VerifiedProofReceipt>,
     #[serde(default)]
     pub consumed_proofs: std::collections::HashSet<String>,
+    #[serde(default)]
+    pub agent_txs: HashMap<String, AgentSettlementRecord>,
     #[serde(skip)]
     pub mempool: Vec<SignedEnvelope>,
 }
@@ -38,7 +53,7 @@ pub struct SettlementEngine {
 impl SettlementEngine {
     pub fn new() -> Self {
         Self { accounts: HashMap::new(), blocks: Vec::new(), channels: HashMap::new(), staking: StakingPool::default(), sessions: HashMap::new(), verified_proofs: HashMap::new(),
-            consumed_proofs: std::collections::HashSet::new(), mempool: Vec::new() }
+            consumed_proofs: std::collections::HashSet::new(), agent_txs: HashMap::new(), mempool: Vec::new() }
     }
 
     pub fn derive_address(pk_bytes: &[u8]) -> String {
@@ -290,7 +305,19 @@ impl SettlementEngine {
         self.accounts.entry(p.recipient.to_lowercase()).or_default().balance += p.amount;
         self.accounts.entry("0x1111111111111111111111111111111111111415".into()).or_default().balance += (p.fee * 70) / 100;
         self.accounts.entry(PQC_RND_TREASURY.into()).or_default().balance += (p.fee * 10) / 100;
-        Ok(format!("0x{}", hex::encode(digest)))
+        let tx_hash = format!("0x{}", hex::encode(digest));
+        self.agent_txs.insert(tx_hash.clone(), AgentSettlementRecord {
+            tx_hash: tx_hash.clone(),
+            session_id: p.session_id.clone(),
+            owner,
+            agent: agent_addr,
+            recipient: p.recipient.to_lowercase(),
+            amount: p.amount,
+            fee: p.fee,
+            proof_id: p.proof_id.as_ref().map(|x| x.to_lowercase()),
+            settled_at: now_ts,
+        });
+        Ok(tx_hash)
     }
 
 }
