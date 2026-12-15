@@ -1,29 +1,71 @@
-import json, os, subprocess, time, urllib.request
+import hashlib, json, os, subprocess, threading, time, urllib.request
 from fastapi import Request, Response
 import gradio as gr
+from huggingface_hub import HfApi, hf_hub_download
 import spaces
 
 DB_PATH = "/tmp/chain_data.json"
-GENESIS_ADDR = "0x742d35cc6634c0532925a3b844bc454e4438f44e"
+REPO_ID = "XianLlwyd/415-chain-state"
+HF_TOKEN = os.environ.get("HF_TOKEN")
 
-if not os.path.exists(DB_PATH):
+GENESIS_STATE = {
+    "accounts": {
+        "0x742d35cc6634c0532925a3b844bc454e4438f44e": {
+            "balance": 10000000,
+            "nonce": 0,
+            "public_key": None
+        },
+        "0xf2d018be866ee38fec76804b6ffbe0be5c5f8cbb": {
+            "balance": 5000000,
+            "nonce": 0,
+            "public_key": None
+        }
+    },
+    "blocks": [],
+    "transactions": {}
+}
+
+restored = False
+if HF_TOKEN:
+    try:
+        cached = hf_hub_download(repo_id=REPO_ID, filename="chain_data.json", repo_type="dataset", token=HF_TOKEN)
+        with open(cached, "rb") as src, open(DB_PATH, "wb") as dst:
+            dst.write(src.read())
+        restored = True
+        print("[STATE SYNC] Restored chain_data.json from Hugging Face Dataset.")
+    except Exception as e:
+        print(f"[STATE SYNC] No remote snapshot found yet ({e}), initializing genesis.")
+
+if not restored and not os.path.exists(DB_PATH):
     with open(DB_PATH, "w") as f:
-        json.dump({
-            "accounts": {
-                GENESIS_ADDR: {
-                    "balance": 10000000,
-                    "nonce": 0,
-                    "public_key": None
-                },
-                "0xf2d018be866ee38fec76804b6ffbe0be5c5f8cbb": {
-                    "balance": 5000000,
-                    "nonce": 0,
-                    "public_key": None
-                }
-            },
-            "blocks": [],
-            "transactions": {}
-        }, f)
+        json.dump(GENESIS_STATE, f)
+
+def backup_loop():
+    if not HF_TOKEN:
+        return
+    api = HfApi(token=HF_TOKEN)
+    last_hash = ""
+    while True:
+        time.sleep(30)
+        try:
+            if os.path.exists(DB_PATH):
+                with open(DB_PATH, "rb") as f:
+                    data = f.read()
+                h = hashlib.sha256(data).hexdigest()
+                if h != last_hash:
+                    api.upload_file(
+                        path_or_fileobj=DB_PATH,
+                        path_in_repo="chain_data.json",
+                        repo_id=REPO_ID,
+                        repo_type="dataset",
+                        commit_message="chore: sync 415-pq-l1 chain snapshot"
+                    )
+                    last_hash = h
+                    print(f"[STATE SYNC] Backed up chain_data.json ({h[:12]})")
+        except Exception as e:
+            print(f"[STATE SYNC] Backup error: {e}")
+
+threading.Thread(target=backup_loop, daemon=True).start()
 
 subprocess.Popen(["./node-415", "--port", "8545", "--db", DB_PATH])
 time.sleep(1)
