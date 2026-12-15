@@ -41,5 +41,3 @@ async def rpc_proxy(request: Request, full_path: str):
 
 app = gr.mount_gradio_app(app, demo, path="/ui")
 
-if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=7860)
