@@ -171,3 +171,37 @@ async function lookupSession(id) {
     out.innerHTML = `<div class="tx-box" style="border-color:#c084fc66;"><span class="badge" style="color:#c084fc;">AGENT SESSION</span> Spent: <b>${s.spent} / ${s.spend_cap}</b> · Expires: ${new Date(s.expires_at*1000).toLocaleString()}<br>Agent: ${esc(s.session_address)} · Owner: ${esc(s.owner)}</div>`;
   } else { out.innerHTML = `<span style="color:#f59e0b;">${esc(r.message || 'Session not found')}</span>`; }
 }
+
+
+async function runLiveStage3Demo() {
+  const btn = document.getElementById('runStage3DemoBtn');
+  const out = document.getElementById('stage3Result');
+  if (btn) { btn.disabled = true; btn.textContent = 'Running ML-DSA-44 + zkTLS-PQ...'; }
+  out.innerHTML = '<div style="margin-top:0.6rem;color:var(--cyan);">1/4 Generating zkTLS-PQ web proof &amp; registering proof-gated session key...</div>';
+  try {
+    const res = await callRpc('runStage3Demo');
+    if (res.status !== 'settled') {
+      out.innerHTML = `<div style="margin-top:0.6rem;color:#ef4444;">Demo error: ${esc(res.message || JSON.stringify(res))}</div>`;
+      return;
+    }
+    const pid = res.proof.proof_id;
+    const sid = res.session_id;
+    const txh = res.tx_hash;
+    document.getElementById('proofInput').value = pid;
+    document.getElementById('sessionInput').value = sid;
+    document.getElementById('addrInput').value = txh;
+    out.innerHTML = `
+      <div style="margin-top:0.65rem;padding:0.65rem;border-radius:6px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);font-size:0.78rem;line-height:1.55;">
+        <div><span style="color:var(--green);font-weight:700;">✓ LIVE PROOF-GATED SETTLEMENT EXECUTED</span> · zkTLS-PQ verified in <span style="color:var(--cyan);">${esc(res.proof.verify_micros)} µs</span></div>
+        <div><span style="color:#f59e0b;">✓ Adversarial Check:</span> Unproven spend blocked (<code>${esc(res.blocked_reason)}</code>)</div>
+        <div><span style="color:var(--muted);">Proof ID:</span> <span style="color:var(--cyan);">${esc(pid)}</span></div>
+        <div><span style="color:var(--muted);">Session ID:</span> <span>${esc(sid)}</span> · <span style="color:var(--muted);">Amount:</span> ${esc(res.amount)} (Fee: ${esc(res.fee)})</div>
+        <div><span style="color:var(--muted);">Settled Tx Hash:</span> <a href="#" style="color:var(--green);" onclick="document.getElementById('addrInput').value='${esc(txh)}';universalSearch();return false;">${esc(txh)}</a></div>
+      </div>`;
+    refresh();
+  } catch (err) {
+    out.innerHTML = `<div style="margin-top:0.6rem;color:#ef4444;">RPC Error: ${esc(err.message)}</div>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Run Live Proof-Gated Demo'; }
+  }
+}

@@ -90,6 +90,8 @@ pub enum RpcRequest {
     GetTx(HashParam),
     #[serde(rename = "getWalletAddress")]
     GetWalletAddress,
+    #[serde(rename = "runStage3Demo")]
+    RunStage3Demo,
     #[serde(rename = "walletSend")]
     WalletSend(BrowserSendParam),
     #[serde(rename = "getWallStatus")]

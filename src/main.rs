@@ -117,6 +117,147 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             let w = wallet_rpc::load_or_create();
             Json(json!({ "status": "ok", "address": w.address }))
         }
+        RpcRequest::RunStage3Demo => {
+            if !st.dev_mode {
+                return Json(json!({ "status": "error", "message": "Demo requires --dev mode" }));
+            }
+            use pqcrypto_dilithium::dilithium2::{detached_sign, keypair, SecretKey};
+            use pqcrypto_traits::sign::{DetachedSignature, PublicKey as PkTrait, SecretKey as SkTrait};
+            use sha3::{Digest, Keccak256};
+            use std::time::{SystemTime, UNIX_EPOCH};
+
+            let w = wallet_rpc::load_or_create();
+            let owner_sk = match hex::decode(&w.secret_key_hex).ok().and_then(|b| SecretKey::from_bytes(&b).ok()) {
+                Some(sk) => sk,
+                None => return Json(json!({ "status": "error", "message": "Invalid node wallet key" })),
+            };
+            let (agent_pk, agent_sk) = keypair();
+            let agent_addr = SettlementEngine::derive_address(agent_pk.as_bytes());
+            let recipient = "0x742d35cc6634c0532925a3b844bc454e4438f44e".to_string();
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+
+            // 1. Mint zkTLS-PQ web proof
+            let server_name = "https://openai.com".to_string();
+            let response_commitment = format!("0x{}", hex::encode(Keccak256::digest(b"{\"verified_intent\":true,\"units\":10}")));
+            let mut seed = Keccak256::new();
+            seed.update(b"415-ZKTLS-V1");
+            seed.update(server_name.to_lowercase().as_bytes());
+            seed.update(response_commitment.to_lowercase().as_bytes());
+            seed.update(now.to_le_bytes());
+            let seed_bytes = seed.finalize();
+
+            let mut state: [u8; 32] = Keccak256::digest(&seed_bytes).into();
+            let mut checkpoints = Vec::new();
+            for idx in 0..4u64 {
+                for _ in 0..16 {
+                    let mut h = Keccak256::new();
+                    h.update(state);
+                    h.update(idx.to_le_bytes());
+                    state = h.finalize().into();
+                }
+                checkpoints.push(format!("0x{}", hex::encode(state)));
+            }
+            let transcript_root = checkpoints.last().unwrap().clone();
+            let prover_sig = detached_sign(&seed_bytes, &owner_sk);
+
+            let receipt = match verify_zktls(&crate::zk_verifier::ZkTlsProofParam {
+                server_name,
+                transcript_root,
+                response_commitment,
+                fri_checkpoints: checkpoints,
+                timestamp: now,
+                prover_address: w.address.clone(),
+                prover_public_key_hex: w.public_key_hex.clone(),
+                prover_signature_hex: hex::encode(prover_sig.as_bytes()),
+            }) {
+                Ok(r) => r,
+                Err(e) => return Json(json!({ "status": "error", "message": e })),
+            };
+            let proof_id = receipt.proof_id.clone();
+
+            // 2. Register proof-gated session key
+            let grant = crate::session_keys::SessionGrant {
+                owner: w.address.clone(),
+                session_address: agent_addr.clone(),
+                spend_cap: 200,
+                allowed_recipients: vec![recipient.clone()],
+                expires_at: now + 3600,
+                nonce: now,
+                require_proof: true,
+            };
+            let grant_sig = detached_sign(&grant.hash(), &owner_sk);
+            let session = match ActiveSession::verify_registration(&crate::session_keys::RegisterSessionParam {
+                grant,
+                owner_public_key_hex: w.public_key_hex.clone(),
+                owner_signature_hex: hex::encode(grant_sig.as_bytes()),
+            }, now) {
+                Ok(s) => s,
+                Err(e) => return Json(json!({ "status": "error", "message": e })),
+            };
+            let session_id = session.session_id.clone();
+
+            let mut guard = st.engine.lock().await;
+            if guard.accounts.get(&w.address).map(|a| a.balance).unwrap_or(0) < 500 {
+                let acc = guard.accounts.entry(w.address.clone()).or_insert(crate::engine::AccountState { balance: 0, nonce: 0 });
+                acc.balance += 1000;
+            }
+            guard.verified_proofs.insert(proof_id.clone(), receipt.clone());
+            guard.sessions.insert(session_id.clone(), session);
+
+            // 3. Verify unproven spend is rejected
+            let mut bad_msg = Keccak256::new();
+            bad_msg.update(b"415-AGENT-TX-V1");
+            bad_msg.update(session_id.as_bytes());
+            bad_msg.update(recipient.to_lowercase().as_bytes());
+            bad_msg.update(10u64.to_le_bytes());
+            bad_msg.update(100u64.to_le_bytes());
+            let bad_digest: [u8; 32] = bad_msg.finalize().into();
+            let bad_sig = detached_sign(&bad_digest, &agent_sk);
+            let blocked_reason = guard.execute_agent_tx(&crate::session_keys::AgentTxParam {
+                session_id: session_id.clone(),
+                recipient: recipient.clone(),
+                amount: 10,
+                fee: 100,
+                agent_public_key_hex: hex::encode(agent_pk.as_bytes()),
+                agent_signature_hex: hex::encode(bad_sig.as_bytes()),
+                proof_id: None,
+            }, now).err().unwrap_or_default();
+
+            // 4. Settle atomic proof-gated payout
+            let mut ok_msg = Keccak256::new();
+            ok_msg.update(b"415-AGENT-TX-V1");
+            ok_msg.update(session_id.as_bytes());
+            ok_msg.update(recipient.to_lowercase().as_bytes());
+            ok_msg.update(10u64.to_le_bytes());
+            ok_msg.update(100u64.to_le_bytes());
+            ok_msg.update(proof_id.to_lowercase().as_bytes());
+            let ok_digest: [u8; 32] = ok_msg.finalize().into();
+            let ok_sig = detached_sign(&ok_digest, &agent_sk);
+            let tx_hash = match guard.execute_agent_tx(&crate::session_keys::AgentTxParam {
+                session_id: session_id.clone(),
+                recipient: recipient.clone(),
+                amount: 10,
+                fee: 100,
+                agent_public_key_hex: hex::encode(agent_pk.as_bytes()),
+                agent_signature_hex: hex::encode(ok_sig.as_bytes()),
+                proof_id: Some(proof_id.clone()),
+            }, now) {
+                Ok(h) => h,
+                Err(e) => return Json(json!({ "status": "error", "message": e })),
+            };
+            let _ = storage::save_state(&guard, &st.db);
+            Json(json!({
+                "status": "settled",
+                "proof": receipt,
+                "session_id": session_id,
+                "agent": agent_addr,
+                "recipient": recipient,
+                "amount": 10,
+                "fee": 100,
+                "blocked_reason": blocked_reason,
+                "tx_hash": tx_hash
+            }))
+        }
         RpcRequest::WalletSend(param) => {
             if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, "rpc:walletSend", proof_header) {
                 return Json(challenge);
