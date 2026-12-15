@@ -1,4 +1,4 @@
-use crate::staking::StakingPool;
+use crate::staking::{StakingPool, PQC_RND_TREASURY};
 use crate::channels::{ChannelVoucher, PaymentChannel, StableAsset};
 use crate::types::{Block, SignedEnvelope};
 use pqcrypto_dilithium::dilithium2::{self, verify_detached_signature};
@@ -113,7 +113,13 @@ impl SettlementEngine {
         }
 
         let prop_key = proposer.to_lowercase();
-        self.accounts.entry(prop_key.clone()).or_default().balance += total_fees;
+        if total_fees > 0 {
+            let (staker_share, _burn, rnd) = self.staking.distribute_fees(total_fees);
+            self.accounts.entry(PQC_RND_TREASURY.into()).or_default().balance += rnd;
+            if self.staking.total_staked == 0 {
+                self.accounts.entry(prop_key.clone()).or_default().balance += staker_share;
+            }
+        }
 
         let prev = self.blocks.last().unwrap();
         let txs_root = format!("0x{}", hex::encode(tx_hasher.finalize()));
@@ -159,7 +165,11 @@ impl SettlementEngine {
             total_fees += env.tx.fee;
         }
         if total_fees > 0 {
-            self.accounts.entry(block.header.proposer.to_lowercase()).or_default().balance += total_fees;
+            let (staker_share, _burn, rnd) = self.staking.distribute_fees(total_fees);
+            self.accounts.entry(PQC_RND_TREASURY.into()).or_default().balance += rnd;
+            if self.staking.total_staked == 0 {
+                self.accounts.entry(block.header.proposer.to_lowercase()).or_default().balance += staker_share;
+            }
         }
         if self.compute_state_root() != block.header.state_root {
             return Err("State root verification failed!".into());
@@ -203,10 +213,11 @@ impl SettlementEngine {
     }
 
     pub fn stake_validator(&mut self, addr: &str, amount: u64) -> Result<u64, String> {
-        let acc = self.accounts.get_mut(addr).ok_or("Account not found")?;
-        if acc.balance < amount { return Err("Insufficient balance to stake".into()); }
-        acc.balance -= amount;
-        self.staking.stake(addr, amount)
+        let bal = self.accounts.get(addr).map(|a| a.balance).unwrap_or(0);
+        if bal < amount { return Err("Insufficient balance to stake".into()); }
+        let new_stake = self.staking.stake(addr, amount)?;
+        self.accounts.get_mut(addr).unwrap().balance -= amount;
+        Ok(new_stake)
     }
 
     pub fn unstake_validator(&mut self, addr: &str, amount: u64) -> Result<u64, String> {
