@@ -31,7 +31,19 @@ fn get_arg(args: &[String], flag: &str) -> Option<String> {
 }
 
 async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<RpcRequest>) -> Json<Value> {
-    let client_ip = addr.ip().to_string();
+    let client_ip = if addr.ip().is_loopback() || match addr.ip() {
+        std::net::IpAddr::V4(v4) => v4.is_private(),
+        std::net::IpAddr::V6(v6) => v6.is_unique_local(),
+    } {
+        headers
+            .get("x-real-ip")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| addr.ip().to_string())
+    } else {
+        addr.ip().to_string()
+    };
     let proof_header = headers.get("x-wall415-proof").and_then(|v| v.to_str().ok());
     match req {
         RpcRequest::SendTx(env) => {
