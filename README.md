@@ -69,3 +69,9 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 | **ML-DSA-44 Batch Proof Folding** | `src/batch_verifier.rs` | `submitBatch` | Compresses multi-kilobyte Dilithium2 signature batches into 96-byte commitments |
 | **Validator Staking & Burn Loop** | `src/staking.rs` | `stake`, `unstake`, `getStakingInfo` | Enforces 70% staker rewards, 20% permanent AIZ burn, and 10% PQC R&D treasury |
 | **AI Agent Python SDK** | `sdk/agent_415.py` | `Agent415Client` | Zero-dependency Python 3 client for autonomous AI agents |
+
+## Live Public Testnet (Stage 2 L1)
+- **Chain ID:** `415-pq-l1`
+- **Signature Rail:** `ML-DSA-44 (Dilithium2)` + `Keccak256` State Commitments
+- **Public HTTPS RPC:** `https://xianllwyd-415-node.hf.space/rpc`
+- **Live Block Explorer:** `https://415-protocol.github.io/415-node/explorer.html`
