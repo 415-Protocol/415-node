@@ -1,9 +1,26 @@
-import subprocess, time, urllib.request
+import json, os, subprocess, time, urllib.request
 from fastapi import Request, Response
 import gradio as gr
 import spaces
 
-subprocess.Popen(["./node-415", "--port", "8545", "--db", "/tmp/chain_data.json"])
+DB_PATH = "/tmp/chain_data.json"
+GENESIS_ADDR = "0x742d35cc6634c0532925a3b844bc454e4438f44e"
+
+if not os.path.exists(DB_PATH):
+    with open(DB_PATH, "w") as f:
+        json.dump({
+            "accounts": {
+                GENESIS_ADDR: {
+                    "balance": 10000000,
+                    "nonce": 0,
+                    "public_key": None
+                }
+            },
+            "blocks": [],
+            "transactions": {}
+        }, f)
+
+subprocess.Popen(["./node-415", "--port", "8545", "--db", DB_PATH])
 time.sleep(1)
 
 @spaces.GPU
