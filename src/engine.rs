@@ -186,7 +186,11 @@ impl SettlementEngine {
         let pk_bytes = hex::decode(&voucher.payer_pk_hex).map_err(|_| "Invalid pk hex")?;
         let derived = Self::derive_address(&pk_bytes);
         let ch = self.channels.get_mut(&voucher.channel_id).ok_or("Channel not found")?;
-        ch.verify_voucher(voucher, &derived)?;
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        ch.verify_voucher(voucher, &derived, "415-pq-l1", now_ts)?;
         ch.spent = voucher.cumulative_spent;
         ch.seq = voucher.seq;
         ch.settled = true;

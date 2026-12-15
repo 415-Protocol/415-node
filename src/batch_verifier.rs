@@ -4,7 +4,10 @@ use pqcrypto_dilithium::dilithium2::{self, verify_detached_signature};
 use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Keccak256};
+use std::collections::HashSet;
 use std::time::Instant;
+
+pub const MAX_BATCH_SIZE: usize = 512;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct FoldedBatchReceipt {
@@ -20,11 +23,15 @@ pub fn verify_and_fold_batch(envelopes: &[SignedEnvelope]) -> Result<FoldedBatch
     if envelopes.is_empty() {
         return Err("Empty batch".into());
     }
+    if envelopes.len() > MAX_BATCH_SIZE {
+        return Err(format!("Batch size {} exceeds max {}", envelopes.len(), MAX_BATCH_SIZE));
+    }
     let start = Instant::now();
     let mut folder = Keccak256::new();
     folder.update(b"415-STAGE3-FOLD-V1");
     let mut total_fees: u64 = 0;
     let mut raw_bytes: usize = 0;
+    let mut seen_digests = HashSet::with_capacity(envelopes.len());
 
     for (idx, env) in envelopes.iter().enumerate() {
         if env.tx.fee < MIN_TX_FEE {
@@ -40,6 +47,9 @@ pub fn verify_and_fold_batch(envelopes: &[SignedEnvelope]) -> Result<FoldedBatch
             return Err(format!("Tx {} sender mismatch", idx));
         }
         let digest = env.tx.hash();
+        if !seen_digests.insert(digest) {
+            return Err(format!("Tx {} duplicate transaction in batch", idx));
+        }
         verify_detached_signature(&sig, &digest, &pk).map_err(|_| format!("Tx {} invalid ML-DSA-44 sig", idx))?;
 
         raw_bytes += pk_bytes.len() + sig_bytes.len() + 64;

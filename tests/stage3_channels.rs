@@ -15,7 +15,7 @@ fn test_usdc_eurc_streaming_channel_lifecycle() {
     let ch = engine.open_channel(&payer, &payee, StableAsset::USDC, 2_500, 3600).unwrap();
     assert_eq!(engine.accounts[&payer].balance, 7_500);
 
-    let digest = PaymentChannel::voucher_digest(&ch.channel_id, 900, 5);
+    let digest = PaymentChannel::voucher_digest("415-pq-l1", &ch.channel_id, 900, 5);
     let sig = detached_sign(&digest, &sk);
     let voucher = ChannelVoucher {
         channel_id: ch.channel_id.clone(),
