@@ -1,4 +1,4 @@
-import subprocess, time, urllib.request
+import subprocess, time, threading, urllib.request
 from fastapi import FastAPI, Request, Response
 import gradio as gr
 import spaces
@@ -41,3 +41,6 @@ async def rpc_proxy(request: Request, full_path: str):
 
 app = gr.mount_gradio_app(app, demo, path="/ui")
 
+if __name__ == "__main__":
+    threading.Thread(target=lambda: uvicorn.run(app, host="0.0.0.0", port=7860), daemon=True).start()
+    demo.launch(server_name="127.0.0.1", server_port=7861, prevent_thread_lock=False)
