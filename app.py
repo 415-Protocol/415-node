@@ -1,8 +1,7 @@
-import subprocess, time, threading, urllib.request
-from fastapi import FastAPI, Request, Response
+import subprocess, time, urllib.request
+from fastapi import Request, Response
 import gradio as gr
 import spaces
-import uvicorn
 
 subprocess.Popen(["./node-415", "--port", "8545", "--db", "/tmp/chain_data.json"])
 time.sleep(1)
@@ -13,18 +12,16 @@ def ping_node(msg="getChainInfo"):
 
 demo = gr.Interface(fn=ping_node, inputs="text", outputs="text", title="415-Protocol Post-Quantum L1 RPC")
 
-app = FastAPI()
-
-@app.options("/{full_path:path}")
-async def options_handler(full_path: str):
+@demo.app.options("/rpc")
+async def options_rpc():
     return Response(status_code=204, headers={
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, X-Wall415-Proof",
     })
 
-@app.post("/{full_path:path}")
-async def rpc_proxy(request: Request, full_path: str):
+@demo.app.post("/rpc")
+async def post_rpc(request: Request):
     body = await request.body()
     fwd_ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "127.0.0.1").split(",")[0].strip()
     hdrs = {"Content-Type": "application/json", "X-Real-IP": fwd_ip}
@@ -39,7 +36,5 @@ async def rpc_proxy(request: Request, full_path: str):
             headers={"Access-Control-Allow-Origin": "*"},
         )
 
-app = gr.mount_gradio_app(app, demo, path="/ui")
-
 if __name__ == "__main__":
-    demo.launch(server_name="127.0.0.1", server_port=7861, prevent_thread_lock=False)
+    demo.launch(server_name="0.0.0.0", server_port=7860, ssr_mode=False)
