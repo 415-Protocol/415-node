@@ -5,3 +5,4 @@ wallet.json
 sample_tx.json
 *.tmp
 *.wall415.json
+sdk/__pycache__/

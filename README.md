@@ -61,7 +61,23 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 - **Portal & Whitepaper:** https://415-protocol.github.io/
 - **X (Twitter):** https://x.com/415protocol
 
-## Stage 3 Protocol Modules (`v0.3.3-sdk`)
+## Stage 3 Protocol Modules (v0.4.0-stage3)
+
+### 1. Post-Quantum ZK Proofs & Scoped AI Agent Sessions
+* **zkTLS-PQ & zkSTARK-PQ Verifier (`src/zk_verifier.rs`):** Verifies post-quantum FRI hash-commitment traces bound to ML-DSA-44 prover signatures (`148 µs` zkTLS-PQ / `159 µs` zkSTARK-PQ on live testnet).
+* **Scoped Agent Session Keys (`src/session_keys.rs`):** Enables human owners to delegate ML-DSA-44 sub-keys with strict `spend_cap`, `allowed_recipients`, and `expires_at` guardrails enforced at settlement.
+* **Live Stage 3 Audit Suite (`src/bin/stage3_audit.rs`):** `cargo run --release --bin stage3_audit`
+
+| JSON-RPC Method | Params | Description |
+| :--- | :--- | :--- |
+| `verifyZkTls` | `ZkTlsProofParam` | Verifies an ML-DSA-44 + FRI zkTLS web proof and stores an on-chain receipt |
+| `verifyZkStark` | `ZkStarkProofParam` | Verifies an ML-DSA-44 + FRI zkSTARK execution proof and stores an on-chain receipt |
+| `getProof` | `{"proof_id": "0x..."}` | Retrieves a verified `zkTLS-PQ` or `zkSTARK-PQ` receipt with latency telemetry |
+| `registerSessionKey` | `RegisterSessionParam` | Registers an owner-signed scoped AI agent session key on-chain |
+| `sendAgentTx` | `AgentTxParam` | Executes an agent-signed transfer enforced against session spend cap & allowlist |
+| `getSessionKey` | `{"session_id": "0x..."}` | Inspects active session key guardrails, spend usage, and expiration |
+
+### 2. Core Stage 3 Settlement & SDK Rails
 
 | Module | File | JSON-RPC Methods | Purpose |
 | :--- | :--- | :--- | :--- |
