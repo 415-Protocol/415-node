@@ -1,7 +1,8 @@
-import subprocess, time, threading, urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import subprocess, time, urllib.request
+from fastapi import FastAPI, Request, Response
 import gradio as gr
 import spaces
+import uvicorn
 
 subprocess.Popen(["./node-415", "--port", "8545", "--db", "/tmp/chain_data.json"])
 time.sleep(1)
@@ -10,39 +11,35 @@ time.sleep(1)
 def ping_node(msg="getChainInfo"):
     return "415-pq-l1 online"
 
-class Proxy(BaseHTTPRequestHandler):
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Wall415-Proof")
-        self.end_headers()
+demo = gr.Interface(fn=ping_node, inputs="text", outputs="text", title="415-Protocol Post-Quantum L1 RPC")
 
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
-        body = self.rfile.read(length)
-        fwd_ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0].strip()
-        hdrs = {"Content-Type": "application/json", "X-Real-IP": fwd_ip}
-        if "X-Wall415-Proof" in self.headers:
-            hdrs["X-Wall415-Proof"] = self.headers["X-Wall415-Proof"]
-        req = urllib.request.Request("http://127.0.0.1:8545", data=body, headers=hdrs, method="POST")
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            out = resp.read()
-            self.send_response(resp.status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(out)
+app = FastAPI()
 
-    def do_GET(self):
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-        self.wfile.write(b'{"status":"ok","service":"415-node-rpc","chain_id":"415-pq-l1"}')
+@app.options("/{full_path:path}")
+async def options_handler(full_path: str):
+    return Response(status_code=204, headers={
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, X-Wall415-Proof",
+    })
 
-threading.Thread(target=lambda: ThreadingHTTPServer(("0.0.0.0", 7860), Proxy).serve_forever(), daemon=True).start()
+@app.post("/{full_path:path}")
+async def rpc_proxy(request: Request, full_path: str):
+    body = await request.body()
+    fwd_ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "127.0.0.1").split(",")[0].strip()
+    hdrs = {"Content-Type": "application/json", "X-Real-IP": fwd_ip}
+    if "x-wall415-proof" in request.headers:
+        hdrs["X-Wall415-Proof"] = request.headers["x-wall415-proof"]
+    req = urllib.request.Request("http://127.0.0.1:8545", data=body, headers=hdrs, method="POST")
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return Response(
+            content=resp.read(),
+            status_code=resp.status,
+            media_type="application/json",
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
 
-demo = gr.Interface(fn=ping_node, inputs="text", outputs="text", title="415-Protocol L1 RPC")
+app = gr.mount_gradio_app(app, demo, path="/ui")
+
 if __name__ == "__main__":
-    time.sleep(3600 * 24 * 365)
+    uvicorn.run(app, host="0.0.0.0", port=7860)
