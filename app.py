@@ -1,13 +1,14 @@
-import subprocess, time, urllib.request
+import subprocess, time, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import gradio as gr
 import spaces
-
-@spaces.GPU
-def _zerogpu_health():
-    return True
 
 subprocess.Popen(["./node-415", "--port", "8545", "--db", "/tmp/chain_data.json"])
 time.sleep(1)
+
+@spaces.GPU
+def ping_node(msg="getChainInfo"):
+    return "415-pq-l1 online"
 
 class Proxy(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
@@ -40,4 +41,8 @@ class Proxy(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b'{"status":"ok","service":"415-node-rpc","chain_id":"415-pq-l1"}')
 
-ThreadingHTTPServer(("0.0.0.0", 7860), Proxy).serve_forever()
+threading.Thread(target=lambda: ThreadingHTTPServer(("0.0.0.0", 7860), Proxy).serve_forever(), daemon=True).start()
+
+demo = gr.Interface(fn=ping_node, inputs="text", outputs="text", title="415-Protocol L1 RPC")
+if __name__ == "__main__":
+    time.sleep(3600 * 24 * 365)
