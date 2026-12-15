@@ -419,10 +419,19 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             }
         }
         RpcRequest::RegisterSessionKey(p) => {
+            if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, &p.grant.owner, proof_header) {
+                return Json(challenge);
+            }
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
             match ActiveSession::verify_registration(&p, now) {
                 Ok(sess) => {
                     let mut g = st.engine.lock().await;
+                    g.sessions.retain(|_, v| v.expires_at > now);
+                    if g.sessions.len() >= 2048 {
+                        if let Some(oldest) = g.sessions.keys().next().cloned() {
+                            g.sessions.remove(&oldest);
+                        }
+                    }
                     let sid = sess.session_id.clone();
                     g.sessions.insert(sid, sess.clone());
                     let _ = storage::save_state(&g, &st.db);
@@ -435,6 +444,9 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             }
         }
         RpcRequest::SendAgentTx(p) => {
+            if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, &p.session_id, proof_header) {
+                return Json(challenge);
+            }
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
             let mut g = st.engine.lock().await;
             match g.execute_agent_tx(&p, now) {
@@ -457,6 +469,9 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             }
         }
         RpcRequest::VerifyZkTls(p) => {
+            if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, &p.prover_address, proof_header) {
+                return Json(challenge);
+            }
             match verify_zktls(&p) {
                 Ok(receipt) => {
                     let mut g = st.engine.lock().await;
@@ -471,6 +486,9 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             }
         }
         RpcRequest::VerifyZkStark(p) => {
+            if let Err(challenge) = st.wall.lock().await.check_dual_access(&client_ip, &p.prover_address, proof_header) {
+                return Json(challenge);
+            }
             match verify_zkstark(&p) {
                 Ok(receipt) => {
                     let mut g = st.engine.lock().await;
