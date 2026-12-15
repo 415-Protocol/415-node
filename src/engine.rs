@@ -29,13 +29,16 @@ pub struct SettlementEngine {
     pub sessions: HashMap<String, ActiveSession>,
     #[serde(default)]
     pub verified_proofs: HashMap<String, VerifiedProofReceipt>,
+    #[serde(default)]
+    pub consumed_proofs: std::collections::HashSet<String>,
     #[serde(skip)]
     pub mempool: Vec<SignedEnvelope>,
 }
 
 impl SettlementEngine {
     pub fn new() -> Self {
-        Self { accounts: HashMap::new(), blocks: Vec::new(), channels: HashMap::new(), staking: StakingPool::default(), sessions: HashMap::new(), verified_proofs: HashMap::new(), mempool: Vec::new() }
+        Self { accounts: HashMap::new(), blocks: Vec::new(), channels: HashMap::new(), staking: StakingPool::default(), sessions: HashMap::new(), verified_proofs: HashMap::new(),
+            consumed_proofs: std::collections::HashSet::new(), mempool: Vec::new() }
     }
 
     pub fn derive_address(pk_bytes: &[u8]) -> String {
@@ -254,11 +257,30 @@ impl SettlementEngine {
         msg.update(p.recipient.to_lowercase().as_bytes());
         msg.update(p.amount.to_le_bytes());
         msg.update(p.fee.to_le_bytes());
+        if let Some(ref pid) = p.proof_id {
+            msg.update(pid.to_lowercase().as_bytes());
+        }
         let digest: [u8; 32] = msg.finalize().into();
         verify_detached_signature(&sig, &digest, &pk).map_err(|_| "Invalid agent ML-DSA-44 signature")?;
 
-        let total_cost = p.amount.checked_add(p.fee).ok_or("Amount + fee overflow")?;
+        let require_proof = sess.require_proof;
         let owner = sess.owner.clone();
+        let agent_addr = sess.session_address.clone();
+        if require_proof || p.proof_id.is_some() {
+            let pid = p.proof_id.as_ref().ok_or("Proof-gated session requires proof_id")?.to_lowercase();
+            if self.consumed_proofs.contains(&pid) {
+                return Err("ZK proof_id already consumed for settlement".into());
+            }
+            let receipt = self.verified_proofs.get(&pid).ok_or("Referenced ZK proof_id not verified on-chain")?;
+            let prover = receipt.prover.to_lowercase();
+            if prover != owner && prover != agent_addr {
+                return Err("ZK proof prover does not match session owner or agent".into());
+            }
+            self.consumed_proofs.insert(pid);
+        }
+
+        let total_cost = p.amount.checked_add(p.fee).ok_or("Amount + fee overflow")?;
+        let sess = self.sessions.get_mut(&p.session_id).ok_or("Session key not found")?;
         let owner_bal = self.accounts.get(&owner).map(|a| a.balance).unwrap_or(0);
         if owner_bal < total_cost {
             return Err("Insufficient owner balance".into());

@@ -207,6 +207,7 @@ class Agent415Client:
         nonce: int,
         owner_public_key_hex: str,
         owner_signature_hex: str,
+        require_proof: bool = False,
     ):
         grant = {
             "owner": owner,
@@ -215,6 +216,7 @@ class Agent415Client:
             "allowed_recipients": allowed_recipients,
             "expires_at": int(expires_at),
             "nonce": int(nonce),
+            "require_proof": bool(require_proof),
         }
         return self.call(
             "registerSessionKey",
@@ -236,6 +238,7 @@ class Agent415Client:
         fee: int,
         agent_public_key_hex: str,
         agent_signature_hex: str,
+        proof_id: str = None,
     ):
         return self.call(
             "sendAgentTx",
@@ -246,6 +249,7 @@ class Agent415Client:
                 "fee": int(fee),
                 "agent_public_key_hex": agent_public_key_hex,
                 "agent_signature_hex": agent_signature_hex,
+                **({"proof_id": proof_id} if proof_id else {}),
             },
         )
 

@@ -93,10 +93,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let grant = SessionGrant {
         owner: owner_addr.clone(),
         session_address: agent_addr.clone(),
-        spend_cap: 50,
+        spend_cap: 150,
         allowed_recipients: vec![recipient.clone()],
         expires_at: now + 3600,
         nonce: 1,
+        require_proof: true,
     };
     let grant_sig = detached_sign(&grant.hash(), &owner_sk);
     let sess_res: Value = client.post(&rpc).json(&json!({
@@ -111,13 +112,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if let Some(sid) = sess_res["session"]["session_id"].as_str() {
         let amount: u64 = 10;
-        let fee: u64 = 10;
+        let fee: u64 = 100;
         let mut tx_msg = Keccak256::new();
         tx_msg.update(b"415-AGENT-TX-V1");
         tx_msg.update(sid.as_bytes());
         tx_msg.update(recipient.as_bytes());
         tx_msg.update(amount.to_le_bytes());
         tx_msg.update(fee.to_le_bytes());
+        let tls_pid = tls_res["receipt"]["proof_id"].as_str().unwrap_or("").to_lowercase();
+        if !tls_pid.is_empty() { tx_msg.update(tls_pid.as_bytes()); }
         let tx_digest: [u8; 32] = tx_msg.finalize().into();
         let agent_sig = detached_sign(&tx_digest, &agent_sk);
 
@@ -129,7 +132,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "amount": amount,
                 "fee": fee,
                 "agent_public_key_hex": hex::encode(agent_pk.as_bytes()),
-                "agent_signature_hex": hex::encode(agent_sig.as_bytes())
+                "agent_signature_hex": hex::encode(agent_sig.as_bytes()),
+                "proof_id": if tls_pid.is_empty() { Value::Null } else { json!(tls_pid) }
             }
         })).send().await?.json().await?;
         println!("5. sendAgentTx: {}", tx_res);

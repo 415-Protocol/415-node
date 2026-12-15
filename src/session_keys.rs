@@ -12,6 +12,8 @@ pub struct SessionGrant {
     pub allowed_recipients: Vec<String>,
     pub expires_at: u64,
     pub nonce: u64,
+    #[serde(default)]
+    pub require_proof: bool,
 }
 
 impl SessionGrant {
@@ -26,6 +28,9 @@ impl SessionGrant {
         }
         h.update(self.expires_at.to_le_bytes());
         h.update(self.nonce.to_le_bytes());
+        if self.require_proof {
+            h.update(b"REQUIRE-PROOF");
+        }
         h.finalize().into()
     }
 }
@@ -46,6 +51,8 @@ pub struct ActiveSession {
     pub spent: u64,
     pub allowed_recipients: Vec<String>,
     pub expires_at: u64,
+    #[serde(default)]
+    pub require_proof: bool,
 }
 
 impl ActiveSession {
@@ -80,6 +87,7 @@ impl ActiveSession {
             spent: 0,
             allowed_recipients: p.grant.allowed_recipients.iter().map(|r| r.to_lowercase()).collect(),
             expires_at: p.grant.expires_at,
+            require_proof: p.grant.require_proof,
         })
     }
 
@@ -113,4 +121,6 @@ pub struct AgentTxParam {
     pub fee: u64,
     pub agent_public_key_hex: String,
     pub agent_signature_hex: String,
+    #[serde(default)]
+    pub proof_id: Option<String>,
 }
