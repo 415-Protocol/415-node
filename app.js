@@ -139,9 +139,30 @@ async function universalSearch() {
       document.getElementById('acctResult').textContent = `Found Tx in Block #${res.block_number} (${res.block_hash}) — expanded below!`;
       refresh();
     } else {
-      document.getElementById('acctResult').textContent = res.message;
+      await lookupProof(q); document.getElementById('acctResult').innerHTML = document.getElementById('stage3Result').innerHTML;
     }
   } else {
-    await checkAccount();
+    if (q.length === 34) { await lookupSession(q); document.getElementById('acctResult').innerHTML = document.getElementById('stage3Result').innerHTML; } else { await checkAccount(); }
   }
+}
+
+async function lookupProof(id) {
+  const pid = (id || document.getElementById('proofInput').value).trim();
+  if (!pid) return;
+  const r = await callRpc('getProof', { proof_id: pid });
+  const out = document.getElementById('stage3Result');
+  if (r.status === 'ok' && r.proof) {
+    const p = r.proof;
+    out.innerHTML = `<div class="tx-box" style="border-color:#10b98166;"><span class="badge" style="color:#10b981;">✓ ${esc(p.proof_type)} (${p.verify_micros} µs)</span><br>Subject: <b>${esc(p.subject)}</b> · Prover: ${esc(p.prover)}<br>Commitment: ${esc(p.commitment)}</div>`;
+  } else { out.innerHTML = `<span style="color:#f59e0b;">${esc(r.message || 'Proof not found')}</span>`; }
+}
+async function lookupSession(id) {
+  const sid = (id || document.getElementById('sessionInput').value).trim();
+  if (!sid) return;
+  const r = await callRpc('getSessionKey', { session_id: sid });
+  const out = document.getElementById('stage3Result');
+  if (r.status === 'ok' && r.session) {
+    const s = r.session;
+    out.innerHTML = `<div class="tx-box" style="border-color:#c084fc66;"><span class="badge" style="color:#c084fc;">AGENT SESSION</span> Spent: <b>${s.spent} / ${s.spend_cap}</b> · Expires: ${new Date(s.expires_at*1000).toLocaleString()}<br>Agent: ${esc(s.session_address)} · Owner: ${esc(s.owner)}</div>`;
+  } else { out.innerHTML = `<span style="color:#f59e0b;">${esc(r.message || 'Session not found')}</span>`; }
 }
