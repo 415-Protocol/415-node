@@ -118,11 +118,41 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             Json(json!({ "status": "ok", "address": w.address }))
         }
         RpcRequest::RunStage3Demo => {
+            use std::collections::HashMap;
+            use std::sync::OnceLock;
+            use std::time::{SystemTime, UNIX_EPOCH};
+
+            static DEMO_COOLDOWN: OnceLock<std::sync::Mutex<HashMap<String, u64>>> = OnceLock::new();
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+            {
+                let map_mutex = DEMO_COOLDOWN.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+                let mut map = map_mutex.lock().unwrap();
+                map.retain(|_, ts| now.saturating_sub(*ts) < 60);
+                if let Some(&last_ip) = map.get(&client_ip) {
+                    let elapsed = now.saturating_sub(last_ip);
+                    if elapsed < 5 {
+                        return Json(json!({
+                            "status": "error",
+                            "message": format!("Cooldown active: please wait {}s before running the demo again", 5 - elapsed)
+                        }));
+                    }
+                }
+                if let Some(&last_global) = map.get("__global__") {
+                    let elapsed = now.saturating_sub(last_global);
+                    if elapsed < 2 {
+                        return Json(json!({
+                            "status": "error",
+                            "message": format!("Node busy: please retry in {}s", 2 - elapsed)
+                        }));
+                    }
+                }
+                map.insert(client_ip.clone(), now);
+                map.insert("__global__".to_string(), now);
+            }
+
             use pqcrypto_dilithium::dilithium2::{detached_sign, keypair, SecretKey};
             use pqcrypto_traits::sign::{DetachedSignature, PublicKey as PkTrait, SecretKey as SkTrait};
             use sha3::{Digest, Keccak256};
-            use std::time::{SystemTime, UNIX_EPOCH};
-
             let w = wallet_rpc::load_or_create();
             let owner_sk = match hex::decode(&w.secret_key_hex).ok().and_then(|b| SecretKey::from_bytes(&b).ok()) {
                 Some(sk) => sk,
@@ -131,7 +161,6 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             let (agent_pk, agent_sk) = keypair();
             let agent_addr = SettlementEngine::derive_address(agent_pk.as_bytes());
             let recipient = "0x742d35cc6634c0532925a3b844bc454e4438f44e".to_string();
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
 
             // 1. Mint zkTLS-PQ web proof
             let server_name = "https://openai.com".to_string();
