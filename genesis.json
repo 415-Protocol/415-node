@@ -1,0 +1,16 @@
+{
+  "accounts": {
+    "0x742d35cc6634c0532925a3b844bc454e4438f44e": {
+      "balance": 10000000,
+      "nonce": 0,
+      "public_key": null
+    },
+    "0xf2d018be866ee38fec76804b6ffbe0be5c5f8cbb": {
+      "balance": 5000000,
+      "nonce": 0,
+      "public_key": null
+    }
+  },
+  "blocks": [],
+  "transactions": {}
+}
