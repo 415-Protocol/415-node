@@ -1,5 +1,10 @@
 import subprocess, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import spaces
+
+@spaces.GPU
+def _zerogpu_health():
+    return True
 
 subprocess.Popen(["./node-415", "--port", "8545", "--db", "/tmp/chain_data.json"])
 time.sleep(1)
