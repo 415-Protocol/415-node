@@ -1,3 +1,15 @@
+---
+title: 415 Node
+emoji: 🌖
+colorFrom: indigo
+colorTo: red
+sdk: gradio
+sdk_version: 6.33.0
+python_version: '3.12'
+app_file: app.py
+pinned: false
+---
+
 # 415-node: Post-Quantum L1 Verification & Settlement Engine
 
 A post-quantum Layer-1 blockchain node, CLI wallet, adversarial security suite, and web block explorer built in Rust using NIST **ML-DSA-44 (CRYSTALS-Dilithium2)** signatures and deterministic **Keccak256** state commitments.
