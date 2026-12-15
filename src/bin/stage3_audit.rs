@@ -28,7 +28,17 @@ fn build_fri_trace(seed: &[u8]) -> (Vec<String>, String) {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rpc = std::env::var("RPC_URL").unwrap_or_else(|_| DEFAULT_RPC.to_string());
     let client = reqwest::Client::new();
-    let (owner_pk, owner_sk) = keypair();
+    let (owner_pk, owner_sk) = if let Ok(raw) = std::fs::read_to_string("wallet.json") {
+        let w: Value = serde_json::from_str(&raw)?;
+        let pk_bytes = hex::decode(w["public_key_hex"].as_str().unwrap())?;
+        let sk_bytes = hex::decode(w["secret_key_hex"].as_str().unwrap())?;
+        (
+            pqcrypto_traits::sign::PublicKey::from_bytes(&pk_bytes)?,
+            pqcrypto_traits::sign::SecretKey::from_bytes(&sk_bytes)?,
+        )
+    } else {
+        keypair()
+    };
     let (agent_pk, agent_sk) = keypair();
     let owner_addr = SettlementEngine::derive_address(owner_pk.as_bytes());
     let agent_addr = SettlementEngine::derive_address(agent_pk.as_bytes());
@@ -36,8 +46,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("=== 415 STAGE 3 AUDIT & BENCHMARK ({}) ===", rpc);
 
-    let f_res: Value = client.post(&rpc).json(&json!({"method":"faucet","params":{"address": owner_addr}})).send().await?.json().await?;
-    println!("1. Faucet ({}): {}", owner_addr, f_res);
+    let bal_res: Value = client.post(&rpc).json(&json!({"method":"getBalance","params":{"address": owner_addr}})).send().await?.json().await?;
+    let cur_bal = bal_res["balance"].as_u64().unwrap_or(0);
+    if cur_bal < 500 {
+        let f_res: Value = client.post(&rpc).json(&json!({"method":"faucet","params":{"address": owner_addr}})).send().await?.json().await?;
+        println!("1. Faucet ({}): {}", owner_addr, f_res);
+        std::thread::sleep(std::time::Duration::from_secs(4));
+    } else {
+        println!("1. Funded Wallet ({}): balance={}", owner_addr, cur_bal);
+    }
 
     let server = "https://openai.com";
     let resp_comm = format!("0x{}", hex::encode(Keccak256::digest(b"{\"model\":\"gpt-5\",\"status\":\"ok\"}")));
