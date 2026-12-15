@@ -1,3 +1,5 @@
+use crate::session_keys::{ActiveSession, AgentTxParam};
+use crate::zk_verifier::VerifiedProofReceipt;
 use crate::staking::{StakingPool, PQC_RND_TREASURY};
 use crate::channels::{ChannelVoucher, PaymentChannel, StableAsset};
 use crate::types::{Block, SignedEnvelope};
@@ -23,13 +25,17 @@ pub struct SettlementEngine {
     pub channels: HashMap<String, PaymentChannel>,
     #[serde(default)]
     pub staking: StakingPool,
+    #[serde(default)]
+    pub sessions: HashMap<String, ActiveSession>,
+    #[serde(default)]
+    pub verified_proofs: HashMap<String, VerifiedProofReceipt>,
     #[serde(skip)]
     pub mempool: Vec<SignedEnvelope>,
 }
 
 impl SettlementEngine {
     pub fn new() -> Self {
-        Self { accounts: HashMap::new(), blocks: Vec::new(), channels: HashMap::new(), staking: StakingPool::default(), mempool: Vec::new() }
+        Self { accounts: HashMap::new(), blocks: Vec::new(), channels: HashMap::new(), staking: StakingPool::default(), sessions: HashMap::new(), verified_proofs: HashMap::new(), mempool: Vec::new() }
     }
 
     pub fn derive_address(pk_bytes: &[u8]) -> String {
@@ -225,4 +231,44 @@ impl SettlementEngine {
         self.accounts.entry(addr.into()).or_default().balance += amount;
         Ok(rem)
     }
+
+    pub fn execute_agent_tx(&mut self, p: &AgentTxParam, now_ts: u64) -> Result<String, String> {
+        if p.fee < MIN_TX_FEE {
+            return Err(format!("Fee too low: minimum is {}, got {}", MIN_TX_FEE, p.fee));
+        }
+        if !p.recipient.starts_with("0x") || p.recipient.len() != 42 {
+            return Err("Invalid recipient address".into());
+        }
+        let pk_bytes = hex::decode(&p.agent_public_key_hex).map_err(|_| "Bad agent pk hex")?;
+        let sig_bytes = hex::decode(&p.agent_signature_hex).map_err(|_| "Bad agent sig hex")?;
+        let pk = dilithium2::PublicKey::from_bytes(&pk_bytes).map_err(|_| "Bad ML-DSA-44 agent pk")?;
+        let sig = dilithium2::DetachedSignature::from_bytes(&sig_bytes).map_err(|_| "Bad ML-DSA-44 agent sig")?;
+
+        let sess = self.sessions.get_mut(&p.session_id).ok_or("Session key not found")?;
+        if Self::derive_address(&pk_bytes) != sess.session_address {
+            return Err("Agent public key does not match session_address".into());
+        }
+        let mut msg = Keccak256::new();
+        msg.update(b"415-AGENT-TX-V1");
+        msg.update(p.session_id.as_bytes());
+        msg.update(p.recipient.to_lowercase().as_bytes());
+        msg.update(p.amount.to_le_bytes());
+        msg.update(p.fee.to_le_bytes());
+        let digest: [u8; 32] = msg.finalize().into();
+        verify_detached_signature(&sig, &digest, &pk).map_err(|_| "Invalid agent ML-DSA-44 signature")?;
+
+        let total_cost = p.amount.checked_add(p.fee).ok_or("Amount + fee overflow")?;
+        let owner = sess.owner.clone();
+        let owner_bal = self.accounts.get(&owner).map(|a| a.balance).unwrap_or(0);
+        if owner_bal < total_cost {
+            return Err("Insufficient owner balance".into());
+        }
+        sess.authorize_spend(&p.recipient, total_cost, now_ts)?;
+        self.accounts.get_mut(&owner).unwrap().balance -= total_cost;
+        self.accounts.entry(p.recipient.to_lowercase()).or_default().balance += p.amount;
+        self.accounts.entry("0x1111111111111111111111111111111111111415".into()).or_default().balance += (p.fee * 70) / 100;
+        self.accounts.entry(PQC_RND_TREASURY.into()).or_default().balance += (p.fee * 10) / 100;
+        Ok(format!("0x{}", hex::encode(digest)))
+    }
+
 }

@@ -1,3 +1,5 @@
+use crate::session_keys::{AgentTxParam, RegisterSessionParam, SessionLookupParam};
+use crate::zk_verifier::{ProofLookupParam, ZkStarkProofParam, ZkTlsProofParam};
 use crate::channels::{ChannelVoucher, StableAsset};
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Keccak256};
@@ -106,6 +108,18 @@ pub enum RpcRequest {
     Unstake(StakeParam),
     #[serde(rename = "getStakingInfo")]
     GetStakingInfo,
+    #[serde(rename = "registerSessionKey")]
+    RegisterSessionKey(RegisterSessionParam),
+    #[serde(rename = "sendAgentTx")]
+    SendAgentTx(AgentTxParam),
+    #[serde(rename = "getSessionKey")]
+    GetSessionKey(SessionLookupParam),
+    #[serde(rename = "verifyZkTls")]
+    VerifyZkTls(ZkTlsProofParam),
+    #[serde(rename = "verifyZkStark")]
+    VerifyZkStark(ZkStarkProofParam),
+    #[serde(rename = "getProof")]
+    GetProof(ProofLookupParam),
 }
 
 #[derive(Deserialize, Debug)]

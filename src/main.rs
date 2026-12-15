@@ -1,3 +1,7 @@
+mod session_keys;
+mod zk_verifier;
+use crate::session_keys::ActiveSession;
+use crate::zk_verifier::{verify_zkstark, verify_zktls};
 mod staking;
 mod batch_verifier;
 mod channels;
@@ -242,6 +246,79 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             match g.unstake_validator(&p.address.to_lowercase(), p.amount) {
                 Ok(rem) => { let _ = storage::save_state(&g, &st.db); Json(json!({ "status": "unstaked", "remaining": rem })) }
                 Err(e) => Json(json!({ "status": "error", "message": e })),
+            }
+        }
+        RpcRequest::RegisterSessionKey(p) => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+            match ActiveSession::verify_registration(&p, now) {
+                Ok(sess) => {
+                    let mut g = st.engine.lock().await;
+                    let sid = sess.session_id.clone();
+                    g.sessions.insert(sid, sess.clone());
+                    let _ = storage::save_state(&g, &st.db);
+                    Json(json!({ "status": "registered", "session": sess }))
+                }
+                Err(e) => {
+                    let strikes = st.wall.lock().await.record_dual_strike(&client_ip, &p.grant.owner, &e);
+                    Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }))
+                }
+            }
+        }
+        RpcRequest::SendAgentTx(p) => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+            let mut g = st.engine.lock().await;
+            match g.execute_agent_tx(&p, now) {
+                Ok(tx_hash) => {
+                    let _ = storage::save_state(&g, &st.db);
+                    Json(json!({ "status": "settled", "tx_hash": tx_hash }))
+                }
+                Err(e) => {
+                    drop(g);
+                    let strikes = st.wall.lock().await.record_dual_strike(&client_ip, &p.session_id, &e);
+                    Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }))
+                }
+            }
+        }
+        RpcRequest::GetSessionKey(p) => {
+            let g = st.engine.lock().await;
+            match g.sessions.get(&p.session_id) {
+                Some(s) => Json(json!({ "status": "ok", "session": s })),
+                None => Json(json!({ "status": "error", "message": "Session key not found" })),
+            }
+        }
+        RpcRequest::VerifyZkTls(p) => {
+            match verify_zktls(&p) {
+                Ok(receipt) => {
+                    let mut g = st.engine.lock().await;
+                    g.verified_proofs.insert(receipt.proof_id.clone(), receipt.clone());
+                    let _ = storage::save_state(&g, &st.db);
+                    Json(json!({ "status": "verified", "receipt": receipt }))
+                }
+                Err(e) => {
+                    let strikes = st.wall.lock().await.record_dual_strike(&client_ip, &p.prover_address, &e);
+                    Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }))
+                }
+            }
+        }
+        RpcRequest::VerifyZkStark(p) => {
+            match verify_zkstark(&p) {
+                Ok(receipt) => {
+                    let mut g = st.engine.lock().await;
+                    g.verified_proofs.insert(receipt.proof_id.clone(), receipt.clone());
+                    let _ = storage::save_state(&g, &st.db);
+                    Json(json!({ "status": "verified", "receipt": receipt }))
+                }
+                Err(e) => {
+                    let strikes = st.wall.lock().await.record_dual_strike(&client_ip, &p.prover_address, &e);
+                    Json(json!({ "status": "error", "message": e, "wall415_strikes": strikes }))
+                }
+            }
+        }
+        RpcRequest::GetProof(p) => {
+            let g = st.engine.lock().await;
+            match g.verified_proofs.get(&p.proof_id) {
+                Some(r) => Json(json!({ "status": "ok", "receipt": r })),
+                None => Json(json!({ "status": "error", "message": "Proof not found" })),
             }
         }
         RpcRequest::GetStakingInfo => Json(json!({ "status": "ok", "staking": st.engine.lock().await.staking })),
