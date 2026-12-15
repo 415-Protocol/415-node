@@ -14,6 +14,11 @@ if not os.path.exists(DB_PATH):
                     "balance": 10000000,
                     "nonce": 0,
                     "public_key": None
+                },
+                "0xf2d018be866ee38fec76804b6ffbe0be5c5f8cbb": {
+                    "balance": 5000000,
+                    "nonce": 0,
+                    "public_key": None
                 }
             },
             "blocks": [],
