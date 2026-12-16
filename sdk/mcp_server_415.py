@@ -75,7 +75,7 @@ def call_rpc(method, params=None):
     for attempt in range(4):
         try:
             req = urllib.request.Request(
-                RPC_URL, data=payload, headers={"Content-Type": "application/json"}
+                RPC_URL, data=payload, headers={"Content-Type": "application/json", "User-Agent": "415-mcp-client/0.4.0"}
             )
             with urllib.request.urlopen(req, timeout=25) as resp:
                 return json.loads(resp.read().decode("utf-8"))
