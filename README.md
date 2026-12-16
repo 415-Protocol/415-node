@@ -109,3 +109,21 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 - **Signature Rail:** `ML-DSA-44 (Dilithium2)` + `Keccak256` State Commitments
 - **Public HTTPS RPC:** `https://xianllwyd-415-node.hf.space/rpc`
 - **Live Block Explorer:** `https://415-protocol.github.io/415-node/explorer.html`
+
+### 3. Model Context Protocol (MCP) Server for AI Agents (`sdk/mcp_server_415.py`)
+
+Connect Claude Desktop, Cursor, or any MCP-compatible AI client directly to the live **415 Stage 3 Public Testnet** (`https://xianllwyd-415-node.hf.space/rpc`) using the zero-dependency stdio MCP server:
+
+```json
+{
+  "mcpServers": {
+    "415-protocol": {
+      "command": "python3",
+      "args": ["/path/to/415-node/sdk/mcp_server_415.py"],
+      "env": {
+        "RPC_415": "https://xianllwyd-415-node.hf.space/rpc"
+      }
+    }
+  }
+}
+```
