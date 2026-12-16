@@ -6,3 +6,4 @@ sample_tx.json
 *.tmp
 *.wall415.json
 sdk/__pycache__/
+sdk/run_mcp.sh
