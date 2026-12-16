@@ -3,6 +3,7 @@ import subprocess
 import time
 import urllib.request
 import httpx
+import spaces
 import uvicorn
 import gradio as gr
 from fastapi import FastAPI, Request
@@ -27,6 +28,10 @@ subprocess.Popen([
 ])
 time.sleep(1.5)
 
+@spaces.GPU
+def verify_gpu_attestation():
+    return "415-pq-l1 ZeroGPU Prover Hook Ready"
+
 api = FastAPI()
 api.add_middleware(
     CORSMiddleware,
@@ -50,6 +55,9 @@ with gr.Blocks(title="415-pq-l1 Stage 3 Node") as demo:
         "- **Signature Scheme:** NIST `ML-DSA-44` (`Dilithium2`) + `Keccak256`\n"
         "- **Explorer:** 415-Q1 Explorer (`415-protocol.github.io/415-node/explorer.html`)"
     )
+    btn = gr.Button("Test ZeroGPU Prover Hook")
+    out = gr.Textbox(label="Attestation Status")
+    btn.click(fn=verify_gpu_attestation, outputs=out)
 
 app = gr.mount_gradio_app(api, demo, path="/")
 
