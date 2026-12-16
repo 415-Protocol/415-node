@@ -10,4 +10,4 @@ RUN apt-get update && apt-get install -y ca-certificates libssl3 && rm -rf /var/
 WORKDIR /data
 COPY --from=builder /app/target/release/node-415 /usr/local/bin/node-415
 EXPOSE 8545
-ENTRYPOINT ["node-415", "--port", "8545", "--db", "/data/chain_data.json"]
+ENTRYPOINT ["node-415", "--port", "8545", "--db", "/data/chain_data.json", "--dev"]

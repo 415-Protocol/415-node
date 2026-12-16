@@ -593,7 +593,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let wall = Arc::new(Mutex::new(Wall415::load_or_new(&format!("{}.wall415.json", db))));
     let state = AppState { engine: shared, wall, db, peer, dev_mode, http: reqwest::Client::new() };
-    let app = Router::new().route("/", post(handle_rpc)).layer(CorsLayer::permissive()).with_state(state);
-    axum::serve(TcpListener::bind(format!("127.0.0.1:{}", port)).await?, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
+    let app = Router::new().route("/", post(handle_rpc)).route("/rpc", post(handle_rpc)).layer(CorsLayer::permissive()).with_state(state);
+    axum::serve(TcpListener::bind(format!("0.0.0.0:{}", port)).await?, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }
