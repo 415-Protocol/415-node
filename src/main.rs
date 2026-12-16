@@ -554,7 +554,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("Follower node on :{} syncing & gossiping with {}", port, peer_url);
         tokio::spawn(async move {
             let client = reqwest::Client::new();
-            let mut ticker = interval(Duration::from_secs(2));
+            let mut ticker = interval(Duration::from_millis(250));
             loop {
                 ticker.tick().await;
                 let next_num = bg_engine.lock().await.blocks.len() as u64;
@@ -579,7 +579,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         println!("Primary validator on :{} | Rewards -> {}", port, validator);
         tokio::spawn(async move {
-            let mut ticker = interval(Duration::from_secs(3));
+            let mut ticker = interval(Duration::from_millis(350));
             loop {
                 ticker.tick().await;
                 let mut guard = bg_engine.lock().await;

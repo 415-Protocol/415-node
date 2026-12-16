@@ -17,7 +17,7 @@ A post-quantum Layer-1 blockchain node, CLI wallet, adversarial security suite, 
 ## Architecture Overview
 - **Post-Quantum Cryptography (`pqcrypto-dilithium`):** Verifies 2,420-byte ML-DSA-44 detached signatures and 1,312-byte public keys on every transaction. Addresses are derived via the last 20 bytes of `Keccak256(public_key)`.
 - **Deterministic State Commitments (`src/engine.rs`):** Computes a sorted `Keccak256` state root over all `(address, balance, nonce)` tuples on every sealed block.
-- **Mempool & Fee Economics:** Enforces `MIN_TX_FEE = 100` at mempool admission to prevent post-quantum signature spam, batches valid transactions into periodic 3-second blocks, and credits collected fees to the block proposer.
+- **Mempool & Fee Economics:** Enforces `MIN_TX_FEE = 100` at mempool admission to prevent post-quantum signature spam, batches valid transactions into sub-400ms active blocks (3-second idle heartbeat), and credits collected fees to the block proposer.
 - **Multi-Node Sync & Gossip (`src/main.rs`):** Supports primary block producers and follower nodes (`--peer`) that independently re-verify every synced block's signatures and state root while relaying incoming transactions upstream.
 - **Atomic Persistence (`src/storage.rs`):** Writes block history and account states atomically via `.tmp` rename to prevent state corruption on restart.
 
@@ -100,7 +100,7 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 | **Validator Staking & Burn Loop** | `src/staking.rs` | `stake`, `unstake`, `getStakingInfo` | Enforces 70% staker rewards, 20% permanent AIZ burn, and 10% PQC R&D treasury |
 | **AI Agent Python SDK** | `sdk/agent_415.py` | `Agent415Client` | Zero-dependency Python 3 client for autonomous AI agents |
 
-## Live Public Testnet (Stage 2 L1)
+## Live Public Testnet (Stage 3 L1)
 - **Chain ID:** `415-pq-l1`
 - **Signature Rail:** `ML-DSA-44 (Dilithium2)` + `Keccak256` State Commitments
 - **Public HTTPS RPC:** `https://xianllwyd-415-node.hf.space/rpc`
