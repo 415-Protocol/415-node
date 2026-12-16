@@ -14,6 +14,10 @@ pinned: false
 
 A post-quantum Layer-1 blockchain node, CLI wallet, adversarial security suite, and web block explorer built in Rust using NIST **ML-DSA-44 (CRYSTALS-Dilithium2)** signatures and deterministic **Keccak256** state commitments.
 
+
+## 5-Minute AI Agent Quickstart
+Run `python3 examples/verifiable_agent_demo.py` to mint test tokens, verify a `zkTLS-PQ` receipt, register a capped `ML-DSA-44` session key, and settle a proof-gated agent transfer.
+
 ## Architecture Overview
 - **Post-Quantum Cryptography (`pqcrypto-dilithium`):** Verifies 2,420-byte ML-DSA-44 detached signatures and 1,312-byte public keys on every transaction. Addresses are derived via the last 20 bytes of `Keccak256(public_key)`.
 - **Deterministic State Commitments (`src/engine.rs`):** Computes a sorted `Keccak256` state root over all `(address, balance, nonce)` tuples on every sealed block.
