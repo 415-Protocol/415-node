@@ -1,6 +1,7 @@
+import asyncio
 import os
+import socket
 import subprocess
-import time
 import urllib.request
 import httpx
 import spaces
@@ -20,13 +21,30 @@ if not os.path.exists("./target/release/node-415"):
         subprocess.run(["sh", "/tmp/rustup.sh", "-y", "--profile", "minimal"], check=True)
     subprocess.run(["cargo", "build", "--release", "--bin", "node-415"], check=True)
 
-subprocess.Popen([
-    "./target/release/node-415",
-    "--port", "8545",
-    "--db", "/tmp/chain_data.json",
-    "--dev",
-])
-time.sleep(1.5)
+node_proc = None
+
+def ensure_node_running():
+    global node_proc
+    if node_proc is None or node_proc.poll() is not None:
+        node_proc = subprocess.Popen([
+            "./target/release/node-415",
+            "--port", "8545",
+            "--db", "/tmp/chain_data.json",
+            "--dev",
+        ])
+
+async def wait_for_node(timeout: float = 15.0) -> bool:
+    ensure_node_running()
+    deadline = asyncio.get_event_loop().time() + timeout
+    while asyncio.get_event_loop().time() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", 8545), timeout=0.5):
+                return True
+        except OSError:
+            await asyncio.sleep(0.3)
+    return False
+
+ensure_node_running()
 
 @spaces.GPU
 def verify_gpu_attestation():
@@ -43,10 +61,21 @@ api.add_middleware(
 @api.post("/rpc")
 async def proxy_rpc(request: Request):
     body = await request.json()
+    if not await wait_for_node(15.0):
+        return JSONResponse(
+            content={"jsonrpc": "2.0", "id": body.get("id", 1), "error": {"code": -32000, "message": "node-415 still booting"}},
+            status_code=503,
+        )
     rpc_local = "".join(["http", "://", "127.0.0.1", ":8545"])
-    async with httpx.AsyncClient() as client:
-        r = await client.post(rpc_local, json=body, timeout=15.0)
-        return JSONResponse(content=r.json(), status_code=r.status_code)
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.post(rpc_local, json=body, timeout=15.0)
+            return JSONResponse(content=r.json(), status_code=r.status_code)
+    except Exception as exc:
+        return JSONResponse(
+            content={"jsonrpc": "2.0", "id": body.get("id", 1), "error": {"code": -32603, "message": str(exc)}},
+            status_code=502,
+        )
 
 with gr.Blocks(title="415-pq-l1 Stage 3 Node") as demo:
     gr.Markdown(
