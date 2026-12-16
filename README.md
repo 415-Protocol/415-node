@@ -127,3 +127,11 @@ Connect Claude Desktop, Cursor, or any MCP-compatible AI client directly to the 
   }
 }
 ```
+
+#### Exposed MCP Tools (`sdk/mcp_server_415.py`)
+- `get_chain_info` — Fetches live chain telemetry, block height, and state root.
+- `get_balance` — Queries an account's token balance by `0x` address.
+- `get_proof` — Retrieves a verified `zkTLS-PQ` or `zkSTARK-PQ` proof receipt.
+- `get_session_key` — Inspects delegated agent session guardrails and spending caps.
+- `get_tx` — Looks up a confirmed transaction or proof-gated settlement hash.
+- `run_stage3_demo` — Executes an end-to-end proof-gated agent transfer on testnet.
