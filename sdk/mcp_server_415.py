@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 import json
 import os
+import subprocess
 import sys
-import time
-import urllib.error
-import urllib.request
 
 RPC_URL = os.environ.get("RPC_415", "https://xianllwyd-415-node.hf.space/rpc")
 
@@ -66,25 +64,23 @@ RPC_MAP = {
     "run_stage3_demo": "runStage3Demo",
 }
 
-
 def call_rpc(method, params=None):
     body = {"jsonrpc": "2.0", "id": 1, "method": method}
     if params:
         body["params"] = params
-    payload = json.dumps(body).encode("utf-8")
-    for attempt in range(4):
-        try:
-            req = urllib.request.Request(
-                RPC_URL, data=payload, headers={"Content-Type": "application/json", "User-Agent": "415-mcp-client/0.4.0"}
-            )
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            if e.code in (502, 503, 504) and attempt < 3:
-                time.sleep(4)
-                continue
-            raise
-
+    payload = json.dumps(body)
+    cmd = [
+        "curl", "-sS", "--fail-with-body",
+        "--retry", "3", "--retry-delay", "3", "--retry-all-errors",
+        "--max-time", "25",
+        "-X", "POST", RPC_URL,
+        "-H", "Content-Type: application/json",
+        "-d", payload,
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"RPC failed ({proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}")
+    return json.loads(proc.stdout)
 
 def main():
     for line in sys.stdin:
@@ -123,7 +119,6 @@ def main():
 
         sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": res}) + "\n")
         sys.stdout.flush()
-
 
 if __name__ == "__main__":
     main()
