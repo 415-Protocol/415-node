@@ -2,6 +2,8 @@
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.request
 
 RPC_URL = os.environ.get("RPC_415", "https://xianllwyd-415-node.hf.space/rpc")
@@ -70,11 +72,18 @@ def call_rpc(method, params=None):
     if params:
         body["params"] = params
     payload = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(
-        RPC_URL, data=payload, headers={"Content-Type": "application/json"}
-    )
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(
+                RPC_URL, data=payload, headers={"Content-Type": "application/json"}
+            )
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code in (502, 503, 504) and attempt < 3:
+                time.sleep(4)
+                continue
+            raise
 
 
 def main():
