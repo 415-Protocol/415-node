@@ -64,3 +64,38 @@ To allow autonomous AI agents to pay for API calls, compute, and streaming chann
 1. **Owner Authorization (`registerSessionKey`):** A root wallet signs a deterministic `SessionGrant` authorizing a temporary ML-DSA-44 `session_address` with a strict **`spend_cap`**, **`allowed_recipients`** allowlist, and **`expires_at`** Unix timestamp.
 2. **Protocol-Enforced Guardrails (`sendAgentTx`):** Every agent-signed transaction is verified against the session's ML-DSA-44 public key, cumulative spend ceiling, recipient allowlist, and expiration before debiting the owner's balance.
 3. **Zero-Dependency Agent SDK (`sdk/agent_415.py`):** Autonomous agents interact with `415-pq-l1` directly via Python 3 (`verify_zktls`, `verify_zkstark`, `register_session_key`, `send_agent_tx`, `get_proof`, and `get_session_key`).
+
+---
+
+## 6. Competitive Landscape & Architectural Differentiation
+While existing AI-oriented Layer-1 networks focus either on heavy on-chain model execution or permissioned corporate payment rails, **415 (AIZ)** is purpose-built as an **open, post-quantum verification and intent settlement layer**:
+
+| Architectural Dimension | 415 Protocol (`415-pq-l1`) | Ritual (EVM++) | Arc |
+| :--- | :--- | :--- | :--- |
+| **Core Design Thesis** | **Off-chain compute + <400ms ZK/zkTLS verification** & intent settlement | **On-chain AI model invocation** & EVM++ compute scheduling | **Permissioned agent payment rails** & corporate policy limits |
+| **Cryptographic Baseline** | **Genesis NIST PQC (`ML-DSA-44`)** + hash-only FRI `zkSTARK`/`zkTLS` | Classical ECDSA + modular AI execution hooks | Classical signatures + permissioned validator oversight |
+| **Agent Custody & Guardrails** | **Native PQ Smart Accounts** with `spend_cap`, allowlists & **proof-gated (`require_proof`)** sessions | Scheduled contract tasks & model hooks | Operator-managed spending boundaries & whitelists |
+| **Gas & Micropayment UX** | **Multi-stablecoin gas (`USDC`/`EURC`)** + off-chain streaming channels | Compute-priced gas for on-chain model steps | Predictable payment settlement rails |
+| **Anti-Exploit Defense** | **Wall-415** dual IP+sender strike engine & sequential Keccak256 tarpits | Standard EVM gas metering | Validator permissioning & access controls |
+
+* **Versus Ritual:** Instead of bloating L1 block space with heavy AI inference, 415 lets models run on any off-chain GPU cluster at native speed and settles succinct, quantum-safe `zkSTARK-PQ` / `zkTLS-PQ` receipts in `<400ms`.
+* **Versus Arc:** Instead of relying on a permissioned validator set, 415 delivers open, censorship-resistant settlement where every agent spend can be cryptographically gated by a single-use `zkTLS-PQ` web proof.
+
+---
+
+## 7. Security & Post-Quantum Threat Model
+1. **End-to-End Quantum Resistance:** All account keys, delegated agent session keys, and ZK prover attestations use NIST-standardized lattice signatures (**ML-DSA-44**) paired with hash-only **Keccak256** state commitments and FRI proofs—eliminating elliptic-curve attack surfaces (`secp256k1` / BN254) vulnerable to Shor's algorithm.
+2. **Canonical Stablecoin Bridge Security (`USDC`/`EURC`):** To prevent cross-chain bridges from becoming a classical ECDSA multisig bottleneck, canonical `USDC`/`EURC` inflows on mainnet are verified via **ZK light-client proofs** of source-chain burn/lock events combined with a post-quantum threshold guardian committee (`ML-DSA` / `SLH-DSA`) and rate-limited epoch circuit breakers.
+3. **Wall-415 Asymmetric DoS Mitigation & False-Positive Safeguards:** `Wall-415` isolates cryptographic/malformed signature floods (`ML-DSA-44` verification failures, replay attempts, and unverified proof spam) from benign business-logic rejections (such as an agent hitting a `spend_cap`), ensuring legitimate high-frequency agents settle in `<400ms` without false throttling.
+
+---
+
+## 8. Reproducible Stage 3 Testnet Benchmarks (`415-pq-l1`)
+All Stage 3 verification claims are reproducible directly against the open-source Rust engine (`cargo run --release --bin stage3_audit` and `python3 examples/verifiable_agent_demo.py`):
+
+| Benchmark Metric | Measured Value (`415-pq-l1`) | Notes |
+| :--- | :---: | :--- |
+| **`zkTLS-PQ` Receipt Verification (`verifyZkTls`)** | **135 – 148 µs** | On-chain ML-DSA-44 + FRI hash commitment check |
+| **`zkSTARK-PQ` Receipt Verification (`verifyZkStark`)** | **143 – 159 µs** | Deterministic off-chain execution trace verification |
+| **Active Block Sealing Interval (`src/main.rs`)** | **350 ms (`<400ms`)** | Fast-path block sealing with 3s idle heartbeat |
+| **ML-DSA-44 Signature / Public Key Footprint** | **2,420 B / 1,312 B** | Compressed via `src/batch_verifier.rs` into 96 B commitments |
