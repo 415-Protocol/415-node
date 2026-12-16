@@ -8,14 +8,23 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+cargo_bin = os.path.expanduser("~/.cargo/bin")
+os.environ["PATH"] = f"{cargo_bin}:{os.environ.get('PATH', '')}"
+
 if not os.path.exists("./target/release/node-415"):
+    if not os.path.exists(os.path.join(cargo_bin, "cargo")):
+        subprocess.run(
+            "curl --proto '=https' --tlsv1.2 -sSf https://rustup.rs | sh -s -- -y --profile minimal",
+            shell=True,
+            check=True,
+        )
     subprocess.run(["cargo", "build", "--release", "--bin", "node-415"], check=True)
 
 subprocess.Popen([
     "./target/release/node-415",
     "--port", "8545",
     "--db", "/tmp/chain_data.json",
-    "--dev"
+    "--dev",
 ])
 time.sleep(1.5)
 
@@ -31,7 +40,7 @@ api.add_middleware(
 async def proxy_rpc(request: Request):
     body = await request.json()
     async with httpx.AsyncClient() as client:
-        r = await client.post("http://127.0.0", json=body, timeout=15.0)
+        r = await client.post("http://127.0.0.1:8545", json=body, timeout=15.0)
         return JSONResponse(content=r.json(), status_code=r.status_code)
 
 with gr.Blocks(title="415-pq-l1 Stage 3 Node") as demo:

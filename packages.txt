@@ -1,4 +1,4 @@
-cargo
-rustc
+curl
+build-essential
 pkg-config
 libssl-dev
