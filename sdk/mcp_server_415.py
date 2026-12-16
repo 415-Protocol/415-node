@@ -66,9 +66,10 @@ RPC_MAP = {
 
 
 def call_rpc(method, params=None):
-    payload = json.dumps(
-        {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
-    ).encode("utf-8")
+    body = {"jsonrpc": "2.0", "id": 1, "method": method}
+    if params:
+        body["params"] = params
+    payload = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         RPC_URL, data=payload, headers={"Content-Type": "application/json"}
     )
