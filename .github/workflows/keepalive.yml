@@ -1,0 +1,17 @@
+name: Keep 415 Testnet RPC Awake
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-rpc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping 415-pq-l1 Public RPC
+        run: |
+          curl --fail --silent --show-error --max-time 30 \
+            -X POST https://xianllwyd-415-node.hf.space/rpc \
+            -H "Content-Type: application/json" \
+            -d '{"jsonrpc":"2.0","method":"getChainInfo","params":{},"id":1}'
