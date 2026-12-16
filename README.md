@@ -3,8 +3,10 @@ title: 415 Node
 emoji: 🌖
 colorFrom: indigo
 colorTo: red
-sdk: docker
-app_port: 8545
+sdk: gradio
+sdk_version: 5.23.0
+python_version: "3.12"
+app_file: app.py
 pinned: false
 ---
 

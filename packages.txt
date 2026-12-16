@@ -1,0 +1,4 @@
+cargo
+rustc
+pkg-config
+libssl-dev

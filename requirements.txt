@@ -1,0 +1,4 @@
+gradio>=5.0.0
+fastapi
+uvicorn
+httpx
