@@ -195,6 +195,18 @@ impl SettlementEngine {
                 self.accounts.entry(block.header.proposer.to_lowercase()).or_default().balance += staker_share;
             }
         }
+        for rec in &block.agent_settlements {
+            let total_cost = rec.amount.checked_add(rec.fee).ok_or("Agent settlement overflow")?;
+            let owner_acc = self.accounts.get_mut(&rec.owner.to_lowercase()).ok_or("Agent owner account missing")?;
+            if owner_acc.balance < total_cost {
+                return Err("Insufficient owner balance during remote block sync".into());
+            }
+            owner_acc.balance -= total_cost;
+            self.accounts.entry(rec.recipient.to_lowercase()).or_default().balance += rec.amount;
+            self.accounts.entry("0x1111111111111111111111111111111111111415".into()).or_default().balance += (rec.fee * 70) / 100;
+            self.accounts.entry(PQC_RND_TREASURY.into()).or_default().balance += (rec.fee * 10) / 100;
+            self.agent_txs.insert(rec.tx_hash.clone(), rec.clone());
+        }
         if self.compute_state_root() != block.header.state_root {
             return Err("State root verification failed!".into());
         }
@@ -306,17 +318,31 @@ impl SettlementEngine {
         self.accounts.entry("0x1111111111111111111111111111111111111415".into()).or_default().balance += (p.fee * 70) / 100;
         self.accounts.entry(PQC_RND_TREASURY.into()).or_default().balance += (p.fee * 10) / 100;
         let tx_hash = format!("0x{}", hex::encode(digest));
-        self.agent_txs.insert(tx_hash.clone(), AgentSettlementRecord {
+        let record = AgentSettlementRecord {
             tx_hash: tx_hash.clone(),
             session_id: p.session_id.clone(),
-            owner,
+            owner: owner.clone(),
             agent: agent_addr,
             recipient: p.recipient.to_lowercase(),
             amount: p.amount,
             fee: p.fee,
             proof_id: p.proof_id.as_ref().map(|x| x.to_lowercase()),
             settled_at: now_ts,
-        });
+        };
+        self.agent_txs.insert(tx_hash.clone(), record.clone());
+        if let Some(prev) = self.blocks.last().cloned() {
+            let block = Block::new_with_settlements(
+                prev.header.number + 1,
+                prev.block_hash,
+                self.compute_state_root(),
+                tx_hash.clone(),
+                owner,
+                vec![],
+                None,
+                vec![record],
+            );
+            self.blocks.push(block);
+        }
         Ok(tx_hash)
     }
 

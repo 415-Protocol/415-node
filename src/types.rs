@@ -44,6 +44,8 @@ pub struct Block {
     pub header: BlockHeader,
     pub block_hash: String,
     pub transactions: Vec<SignedEnvelope>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_settlements: Vec<crate::engine::AgentSettlementRecord>,
 }
 
 impl Block {
@@ -56,10 +58,23 @@ impl Block {
         transactions: Vec<SignedEnvelope>,
         faucet_mint: Option<(String, u64)>,
     ) -> Self {
+        Self::new_with_settlements(number, parent_hash, state_root, txs_root, proposer, transactions, faucet_mint, vec![])
+    }
+
+    pub fn new_with_settlements(
+        number: u64,
+        parent_hash: String,
+        state_root: String,
+        txs_root: String,
+        proposer: String,
+        transactions: Vec<SignedEnvelope>,
+        faucet_mint: Option<(String, u64)>,
+        agent_settlements: Vec<crate::engine::AgentSettlementRecord>,
+    ) -> Self {
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let header = BlockHeader { number, parent_hash, state_root, txs_root, proposer, timestamp, faucet_mint };
         let hash = Keccak256::digest(&serde_json::to_vec(&header).unwrap());
-        Self { header, block_hash: format!("0x{}", hex::encode(hash)), transactions }
+        Self { header, block_hash: format!("0x{}", hex::encode(hash)), transactions, agent_settlements }
     }
 }
 

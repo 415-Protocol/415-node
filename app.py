@@ -70,7 +70,11 @@ async def proxy_rpc(request: Request):
     try:
         async with httpx.AsyncClient() as client:
             r = await client.post(rpc_local, json=body, timeout=15.0)
-            return JSONResponse(content=r.json(), status_code=r.status_code)
+            try:
+                data = r.json()
+            except Exception:
+                data = {"status": "error", "message": r.text.strip() or f"HTTP {r.status_code}"}
+            return JSONResponse(content=data, status_code=r.status_code)
     except Exception as exc:
         return JSONResponse(
             content={"jsonrpc": "2.0", "id": body.get("id", 1), "error": {"code": -32603, "message": str(exc)}},
