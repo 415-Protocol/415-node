@@ -14,6 +14,8 @@ pub struct SessionGrant {
     pub nonce: u64,
     #[serde(default)]
     pub require_proof: bool,
+    #[serde(default)]
+    pub allow_any_recipient: bool,
 }
 
 impl SessionGrant {
@@ -49,10 +51,16 @@ pub struct ActiveSession {
     pub session_address: String,
     pub spend_cap: u64,
     pub spent: u64,
+    #[serde(default)]
+    pub spend_nonce: u64,
+    #[serde(default)]
+    pub revoked: bool,
     pub allowed_recipients: Vec<String>,
     pub expires_at: u64,
     #[serde(default)]
     pub require_proof: bool,
+    #[serde(default)]
+    pub allow_any_recipient: bool,
 }
 
 impl ActiveSession {
@@ -85,6 +93,9 @@ impl ActiveSession {
             session_address: p.grant.session_address.to_lowercase(),
             spend_cap: p.grant.spend_cap,
             spent: 0,
+            spend_nonce: 0,
+            revoked: false,
+            allow_any_recipient: p.grant.allow_any_recipient,
             allowed_recipients: p.grant.allowed_recipients.iter().map(|r| r.to_lowercase()).collect(),
             expires_at: p.grant.expires_at,
             require_proof: p.grant.require_proof,
@@ -96,7 +107,7 @@ impl ActiveSession {
             return Err("Agent session key expired".into());
         }
         let target = recipient.to_lowercase();
-        if !self.allowed_recipients.is_empty() && !self.allowed_recipients.contains(&target) {
+        if !self.allow_any_recipient && !self.allowed_recipients.contains(&target) {
             return Err(format!("Recipient {} not in session allowlist", target));
         }
         let next_spent = self.spent.checked_add(total_cost).ok_or("Session spend overflow")?;
@@ -123,4 +134,7 @@ pub struct AgentTxParam {
     pub agent_signature_hex: String,
     #[serde(default)]
     pub proof_id: Option<String>,
+    #[serde(default)]
+    pub spend_nonce: u64,
 }
+

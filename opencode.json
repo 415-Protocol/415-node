@@ -1,0 +1,20 @@
+{
+  "$schema": "https://opencode.ai",
+  "mcp": {
+    "415-protocol": {
+      "type": "local",
+      "command": [
+        "wsl.exe",
+        "-d",
+        "Ubuntu",
+        "-e",
+        "python3",
+        "/home/chris1991/415-workspace/415-node/sdk/mcp_server_415.py"
+      ],
+      "environment": {
+        "RPC_415": "https://xianllwyd-415-node.hf.space/rpc"
+      },
+      "enabled": true
+    }
+  }
+}

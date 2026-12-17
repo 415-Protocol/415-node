@@ -12,6 +12,8 @@ pub struct ZkTlsProofParam {
     pub response_commitment: String,
     pub fri_checkpoints: Vec<String>,
     pub timestamp: u64,
+    #[serde(default)]
+    pub session_id: Option<String>,
     pub prover_address: String,
     pub prover_public_key_hex: String,
     pub prover_signature_hex: String,
@@ -23,6 +25,8 @@ pub struct ZkStarkProofParam {
     pub public_inputs_root: String,
     pub trace_commitment: String,
     pub fri_checkpoints: Vec<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
     pub prover_address: String,
     pub prover_public_key_hex: String,
     pub prover_signature_hex: String,
@@ -42,11 +46,13 @@ pub struct VerifiedProofReceipt {
     pub prover: String,
     pub verified_at: u64,
     pub verify_micros: u128,
+    #[serde(default)]
+    pub session_bound: Option<String>,
 }
 
-fn verify_fri_chain(seed: &[u8], checkpoints: &[String], expected_root: &str) -> Result<(), String> {
+fn verify_commitment_chain(seed: &[u8], checkpoints: &[String], expected_root: &str) -> Result<(), String> {
     if checkpoints.len() < 4 {
-        return Err("FRI trace requires at least 4 checkpoints".into());
+        return Err("Commitment trace requires at least 4 checkpoints".into());
     }
     let mut state: [u8; 32] = Keccak256::digest(seed).into();
     for (idx, cp) in checkpoints.iter().enumerate() {
@@ -58,12 +64,12 @@ fn verify_fri_chain(seed: &[u8], checkpoints: &[String], expected_root: &str) ->
         }
         let expected_cp = format!("0x{}", hex::encode(state));
         if cp.to_lowercase() != expected_cp {
-            return Err(format!("FRI checkpoint {} mismatch", idx));
+            return Err(format!("Commitment checkpoint {} mismatch", idx));
         }
     }
     let final_root = format!("0x{}", hex::encode(state));
     if final_root != expected_root.to_lowercase() {
-        return Err("Root commitment does not match FRI trace".into());
+        return Err("Root commitment does not match commitment trace".into());
     }
     Ok(())
 }
@@ -89,21 +95,23 @@ pub fn verify_zktls(p: &ZkTlsProofParam) -> Result<VerifiedProofReceipt, String>
     seed.update(p.server_name.to_lowercase().as_bytes());
     seed.update(p.response_commitment.to_lowercase().as_bytes());
     seed.update(p.timestamp.to_le_bytes());
+    if let Some(ref sid) = p.session_id { seed.update(sid.to_lowercase().as_bytes()); }
     let seed_bytes = seed.finalize();
 
-    verify_fri_chain(&seed_bytes, &p.fri_checkpoints, &p.transcript_root)?;
+    verify_commitment_chain(&seed_bytes, &p.fri_checkpoints, &p.transcript_root)?;
     verify_prover_sig(&p.prover_address, &p.prover_public_key_hex, &p.prover_signature_hex, &seed_bytes)?;
 
     let proof_id = format!("0x{}", hex::encode(Keccak256::digest(&seed_bytes)));
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
     Ok(VerifiedProofReceipt {
         proof_id,
-        proof_type: "zkTLS-PQ".into(),
+        proof_type: "Attestation-TLS-PQ".into(),
         commitment: p.transcript_root.to_lowercase(),
         subject: p.server_name.to_lowercase(),
         prover: p.prover_address.to_lowercase(),
         verified_at: now,
         verify_micros: start.elapsed().as_micros(),
+        session_bound: p.session_id.as_ref().map(|x| x.to_lowercase()),
     })
 }
 
@@ -113,20 +121,22 @@ pub fn verify_zkstark(p: &ZkStarkProofParam) -> Result<VerifiedProofReceipt, Str
     seed.update(b"415-ZKSTARK-V1");
     seed.update(p.program_hash.to_lowercase().as_bytes());
     seed.update(p.public_inputs_root.to_lowercase().as_bytes());
+    if let Some(ref sid) = p.session_id { seed.update(sid.to_lowercase().as_bytes()); }
     let seed_bytes = seed.finalize();
 
-    verify_fri_chain(&seed_bytes, &p.fri_checkpoints, &p.trace_commitment)?;
+    verify_commitment_chain(&seed_bytes, &p.fri_checkpoints, &p.trace_commitment)?;
     verify_prover_sig(&p.prover_address, &p.prover_public_key_hex, &p.prover_signature_hex, &seed_bytes)?;
 
     let proof_id = format!("0x{}", hex::encode(Keccak256::digest(&seed_bytes)));
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
     Ok(VerifiedProofReceipt {
         proof_id,
-        proof_type: "zkSTARK-PQ".into(),
+        proof_type: "SignedCommitment-PQ".into(),
         commitment: p.trace_commitment.to_lowercase(),
         subject: p.program_hash.to_lowercase(),
         prover: p.prover_address.to_lowercase(),
         verified_at: now,
         verify_micros: start.elapsed().as_micros(),
+        session_bound: p.session_id.as_ref().map(|x| x.to_lowercase()),
     })
 }

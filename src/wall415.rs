@@ -9,7 +9,8 @@ const MAX_TRACKED_KEYS: usize = 4096;
 const STRIKE_DECAY_SECS: u64 = 600;
 const BASE_WALL_ITERATIONS: u64 = 415;
 const CHECKPOINT_SEGMENTS: u64 = 16;
-const MAX_SHIFT: u32 = 52;
+const MAX_SHIFT: u32 = 40;
+const STRIKE_GRACE_THRESHOLD: u32 = 6;
 const SURGE_MAX: u64 = 12;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -95,7 +96,12 @@ impl Wall415 {
         };
 
         self.touch_lru(&key);
-        if !self.path.is_empty() { let _ = fs::write(&self.path, serde_json::to_string(self).unwrap_or_default()); }
+        if self.total_strikes_issued % 10 == 0 && !self.path.is_empty() {
+            let tmp = format!("{}.tmp", self.path);
+            if fs::write(&tmp, serde_json::to_string(self).unwrap_or_default()).is_ok() {
+                let _ = fs::rename(&tmp, &self.path);
+            }
+        }
         strikes
     }
 
@@ -118,11 +124,11 @@ impl Wall415 {
             rec.strikes = rec.strikes.saturating_sub(decayed);
         }
 
-        if rec.strikes < 3 {
+        if rec.strikes < STRIKE_GRACE_THRESHOLD {
             return 0;
         }
 
-        let shift = (rec.strikes - 3).min(MAX_SHIFT);
+        let shift = (rec.strikes - STRIKE_GRACE_THRESHOLD).min(MAX_SHIFT);
         let raw_iters = BASE_WALL_ITERATIONS.saturating_mul(1u64 << shift);
         ((raw_iters + CHECKPOINT_SEGMENTS - 1) / CHECKPOINT_SEGMENTS) * CHECKPOINT_SEGMENTS
     }
@@ -132,7 +138,7 @@ impl Wall415 {
         let epoch_bucket = Self::now_secs() / 300;
         let nonce = self.records.get(&key).map(|r| r.proof_nonce).unwrap_or(0);
         let mut h = Keccak256::new();
-        h.update(b"WALL415-LIGHTYEAR-SHIELD:");
+        h.update(b"WALL415-REQUEST-SHIELD:");
         h.update(key.as_bytes());
         h.update(epoch_bucket.to_be_bytes());
         h.update(nonce.to_be_bytes());
@@ -157,13 +163,14 @@ impl Wall415 {
         let (active_key, mut iters) = if iters_ip >= iters_ent {
             (ip_key, iters_ip)
         } else {
-            (ent_key, iters_ent)
+            (ent_key.clone(), iters_ent)
         };
 
         if iters == 0 && surge { iters = 416; }
         if iters == 0 { return Ok(()); }
 
-        let seed = self.challenge_seed(&active_key);
+        let ent_hash: [u8; 32] = Keccak256::digest(ent_key.as_bytes()).into();
+        let seed = self.challenge_seed_for_request(&active_key, &ent_hash);
         let seed_hex = format!("0x{}", hex::encode(seed));
 
         let Some(header_val) = proof_header else {
@@ -171,7 +178,7 @@ impl Wall415 {
             return Err(json!({
                 "status": "error",
                 "code": "WALL415_CHALLENGE",
-                "message": format!("415 Light-Year Wall active: submit {} sequential Keccak256 iterations across 16 checkpoints in x-wall415-proof", iters),
+                "message": format!("Wall-415 rate limiter active: submit {} sequential Keccak256 iterations across 16 checkpoints in x-wall415-proof", iters),
                 "wall415": {
                     "target": active_key,
                     "seed": seed_hex,
@@ -191,7 +198,8 @@ impl Wall415 {
             let new_strikes = self.record_strike(&active_key, "Invalid Wall-415 sequential proof");
             self.increment_blocked(&active_key);
             let next_iters = self.required_iterations(&active_key);
-            let next_seed = format!("0x{}", hex::encode(self.challenge_seed(&active_key)));
+            let ent_hash: [u8; 32] = Keccak256::digest(ent_key.as_bytes()).into();
+            let next_seed = format!("0x{}", hex::encode(self.challenge_seed_for_request(&active_key, &ent_hash)));
             Err(json!({
                 "status": "error",
                 "code": "WALL415_REJECTED",
@@ -272,7 +280,7 @@ impl Wall415 {
 
         json!({
             "status": "ok",
-            "shield": "WALL-415 (415 Light-Year Quantum + Sequential Keccak256 Defense)",
+            "shield": "WALL-415 (Adaptive Request-Bound Sequential Keccak256 Rate Limiter)",
             "tracked_entities": self.records.len(),
             "max_tracked_capacity": MAX_TRACKED_KEYS,
             "total_strikes_issued": self.total_strikes_issued,
@@ -280,5 +288,27 @@ impl Wall415 {
             "total_proofs_verified": self.total_proofs_verified,
             "active_threats": active_threats
         })
+    }
+}
+
+impl Wall415 {
+    pub fn challenge_seed_for_request(&self, raw_key: &str, request_hash: &[u8; 32]) -> [u8; 32] {
+        let base = self.challenge_seed(raw_key);
+        let mut h = Keccak256::new();
+        h.update(base);
+        h.update(request_hash);
+        h.finalize().into()
+    }
+
+    #[allow(dead_code)]
+    pub fn verify_request_bound_checkpoints(
+        &self,
+        raw_key: &str,
+        request_hash: &[u8; 32],
+        total_iters: u64,
+        proof_csv: &str,
+    ) -> bool {
+        let bound_seed = self.challenge_seed_for_request(raw_key, request_hash);
+        Self::verify_checkpoints(bound_seed, total_iters, proof_csv)
     }
 }

@@ -192,6 +192,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                 response_commitment,
                 fri_checkpoints: checkpoints,
                 timestamp: now,
+                session_id: None,
                 prover_address: w.address.clone(),
                 prover_public_key_hex: w.public_key_hex.clone(),
                 prover_signature_hex: hex::encode(prover_sig.as_bytes()),
@@ -210,6 +211,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                 expires_at: now + 3600,
                 nonce: now,
                 require_proof: true,
+        allow_any_recipient: false,
             };
             let grant_sig = detached_sign(&grant.hash(), &owner_sk);
             let session = match ActiveSession::verify_registration(&crate::session_keys::RegisterSessionParam {
@@ -237,6 +239,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             bad_msg.update(recipient.to_lowercase().as_bytes());
             bad_msg.update(10u64.to_le_bytes());
             bad_msg.update(100u64.to_le_bytes());
+            bad_msg.update(0u64.to_le_bytes());
             let bad_digest: [u8; 32] = bad_msg.finalize().into();
             let bad_sig = detached_sign(&bad_digest, &agent_sk);
             let blocked_reason = guard.execute_agent_tx(&crate::session_keys::AgentTxParam {
@@ -247,6 +250,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                 agent_public_key_hex: hex::encode(agent_pk.as_bytes()),
                 agent_signature_hex: hex::encode(bad_sig.as_bytes()),
                 proof_id: None,
+                spend_nonce: 0,
             }, now).err().unwrap_or_default();
 
             // 4. Settle atomic proof-gated payout
@@ -256,6 +260,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             ok_msg.update(recipient.to_lowercase().as_bytes());
             ok_msg.update(10u64.to_le_bytes());
             ok_msg.update(100u64.to_le_bytes());
+            ok_msg.update(0u64.to_le_bytes());
             ok_msg.update(proof_id.to_lowercase().as_bytes());
             let ok_digest: [u8; 32] = ok_msg.finalize().into();
             let ok_sig = detached_sign(&ok_digest, &agent_sk);
@@ -267,6 +272,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                 agent_public_key_hex: hex::encode(agent_pk.as_bytes()),
                 agent_signature_hex: hex::encode(ok_sig.as_bytes()),
                 proof_id: Some(proof_id.clone()),
+                spend_nonce: 0,
             }, now) {
                 Ok(h) => h,
                 Err(e) => return Json(json!({ "status": "error", "message": e })),

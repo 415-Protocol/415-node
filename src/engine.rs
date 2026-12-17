@@ -275,6 +275,8 @@ impl SettlementEngine {
         let sig = dilithium2::DetachedSignature::from_bytes(&sig_bytes).map_err(|_| "Bad ML-DSA-44 agent sig")?;
 
         let sess = self.sessions.get_mut(&p.session_id).ok_or("Session key not found")?;
+        if sess.revoked { return Err("Session key revoked".into()); }
+        if p.spend_nonce != sess.spend_nonce { return Err(format!("Invalid session spend_nonce: expected {}, got {}", sess.spend_nonce, p.spend_nonce)); }
         if Self::derive_address(&pk_bytes) != sess.session_address {
             return Err("Agent public key does not match session_address".into());
         }
@@ -284,6 +286,7 @@ impl SettlementEngine {
         msg.update(p.recipient.to_lowercase().as_bytes());
         msg.update(p.amount.to_le_bytes());
         msg.update(p.fee.to_le_bytes());
+        msg.update(p.spend_nonce.to_le_bytes());
         if let Some(ref pid) = p.proof_id {
             msg.update(pid.to_lowercase().as_bytes());
         }
@@ -313,6 +316,7 @@ impl SettlementEngine {
             return Err("Insufficient owner balance".into());
         }
         sess.authorize_spend(&p.recipient, total_cost, now_ts)?;
+        sess.spend_nonce = sess.spend_nonce.saturating_add(1);
         self.accounts.get_mut(&owner).unwrap().balance -= total_cost;
         self.accounts.entry(p.recipient.to_lowercase()).or_default().balance += p.amount;
         self.accounts.entry("0x1111111111111111111111111111111111111415".into()).or_default().balance += (p.fee * 70) / 100;

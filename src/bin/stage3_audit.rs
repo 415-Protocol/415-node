@@ -115,6 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         expires_at: now + 3600,
         nonce: 1,
         require_proof: true,
+        allow_any_recipient: false,
     };
     let grant_sig = detached_sign(&grant.hash(), &owner_sk);
     let sess_res: Value = client.post(&rpc).json(&json!({
@@ -136,6 +137,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tx_msg.update(recipient.as_bytes());
         tx_msg.update(amount.to_le_bytes());
         tx_msg.update(fee.to_le_bytes());
+        tx_msg.update(0u64.to_le_bytes());
         let tls_pid = tls_res["receipt"]["proof_id"].as_str().unwrap_or("").to_lowercase();
         if !tls_pid.is_empty() { tx_msg.update(tls_pid.as_bytes()); }
         let tx_digest: [u8; 32] = tx_msg.finalize().into();

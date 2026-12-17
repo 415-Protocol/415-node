@@ -80,7 +80,7 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 ## Stage 3 Protocol Modules (v0.4.0-stage3)
 
 ### 1. Post-Quantum ZK Proofs & Scoped AI Agent Sessions
-* **zkTLS-PQ & zkSTARK-PQ Verifier (`src/zk_verifier.rs`):** Verifies post-quantum FRI hash-commitment traces bound to ML-DSA-44 prover signatures (`148 µs` zkTLS-PQ / `159 µs` zkSTARK-PQ on live testnet).
+* **Post-Quantum Attestation Verifier (Attestation-TLS-PQ & SignedCommitment-PQ) (`src/zk_verifier.rs`):** Verifies ML-DSA-44 signed sequential Keccak256 trace commitments with optional session binding (Stage 3 attestation rail prior to full hash-based STARK integration) (`148 µs` zkTLS-PQ / `159 µs` zkSTARK-PQ on live testnet).
 * **Proof-Gated Agent Session Keys (`src/session_keys.rs`):** Enables human owners to delegate ML-DSA-44 sub-keys with strict `spend_cap`, `allowed_recipients`, `expires_at`, and optional `require_proof` guardrails—requiring a single-use, prover-authenticated `proof_id` (`zkTLS-PQ` or `zkSTARK-PQ`) bound to the session owner or agent before funds settle.
 * **Verifiable Autonomous Agent Demo (`examples/verifiable_agent_demo.py`):** Zero-dependency Python 3 workflow demonstrating `verifyZkTls` -> `registerSessionKey(require_proof=True)` -> unproven spend rejection -> atomic proof-gated `sendAgentTx` -> `getTx` receipt verification (`python3 examples/verifiable_agent_demo.py`).
 * **Live Stage 3 Audit Suite (`src/bin/stage3_audit.rs`):** `cargo run --release --bin stage3_audit`
