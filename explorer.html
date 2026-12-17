@@ -35,14 +35,17 @@
       <h1>415-Q1 Explorer</h1>
       <div class="sub" style="margin-bottom:0;">Post-Quantum Verification & Settlement Telemetry · <a href="https://415-protocol.github.io/" target="_blank">Portal & Whitepaper ↗</a></div>
     </div>
-    <div class="row" style="margin:0;">
+    <div class="row" style="margin:0;align-items:center;gap:0.5rem;flex-wrap:wrap;">
       <select id="rpcPreset" onchange="applyPreset()">
-        <option value="https://xianllwyd-415-node.hf.space/rpc" selected>415 Live Testnet (Hugging Face)</option>
-        <option value="https://xianllwyd-415-node.hf.space/rpc">Local Validator (:8545)</option>
+        <option value="auto" selected>Auto Failover (Primary -> Follower)</option>
+        <option value="https://xianllwyd-415-node.hf.space/rpc">Primary Validator (HF Space)</option>
+        <option value="https://xianllwyd-415-node-follower.hf.space">Follower Sync Node (HF Space)</option>
+        <option value="http://127.0.0.1:8545">Local Validator (:8545)</option>
         <option value="http://127.0.0.1:8546">Local Follower (:8546)</option>
         <option value="custom">Custom RPC URL</option>
       </select>
-      <input id="rpcCustom" class="mono" style="width:225px" value="https://xianllwyd-415-node.hf.space/rpc" onchange="refresh()" />
+      <input id="rpcCustom" class="mono" style="width:270px" value="https://xianllwyd-415-node.hf.space/rpc" onchange="onCustomRpcChange()" />
+      <span id="rpcActiveBadge" class="mono" style="font-size:0.72rem;padding:0.25rem 0.55rem;border-radius:6px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.4);color:#34d399;">● Primary</span>
     </div>
   </div>
 

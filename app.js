@@ -1,16 +1,78 @@
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const openBlocks = new Set([3]);
 let myAddress = '';
+const PRIMARY_RPC = 'https://xianllwyd-415-node.hf.space/rpc';
+const FOLLOWER_RPC = 'https://xianllwyd-415-node-follower.hf.space';
 const rpc = () => document.getElementById('rpcCustom').value.trim();
-function applyPreset() { const v = document.getElementById('rpcPreset').value; if (v !== 'custom') { document.getElementById('rpcCustom').value = v; refresh(); } }
+
+function setActiveBadge(url, failedOver = false) {
+  const badge = document.getElementById('rpcActiveBadge');
+  if (!badge) return;
+  if (url === PRIMARY_RPC) {
+    badge.textContent = '● Primary Validator';
+    badge.style.color = '#34d399';
+    badge.style.borderColor = 'rgba(16,185,129,0.4)';
+  } else if (url === FOLLOWER_RPC) {
+    badge.textContent = failedOver ? '↻ Failover: Follower' : '● Follower Sync Node';
+    badge.style.color = failedOver ? '#fbbf24' : '#38bdf8';
+    badge.style.borderColor = failedOver ? 'rgba(245,158,11,0.4)' : 'rgba(56,189,248,0.4)';
+  } else {
+    badge.textContent = '● Custom RPC';
+    badge.style.color = '#a78bfa';
+    badge.style.borderColor = 'rgba(167,139,250,0.4)';
+  }
+}
+
+function applyPreset() {
+  const v = document.getElementById('rpcPreset').value;
+  const input = document.getElementById('rpcCustom');
+  if (v === 'auto') {
+    input.value = PRIMARY_RPC;
+    refresh();
+  } else if (v !== 'custom') {
+    input.value = v;
+    refresh();
+  }
+}
+
+function onCustomRpcChange() {
+  document.getElementById('rpcPreset').value = 'custom';
+  refresh();
+}
+
+async function fetchRpcWithTimeout(url, payload, timeoutMs = 8000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function callRpc(method, params) {
-  const res = await fetch(rpc(), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params ? { method, params } : { method })
-  });
-  return res.json();
+  const payload = params && Object.keys(params).length > 0 ? { method, params } : { method };
+  const mode = document.getElementById('rpcPreset')?.value || 'auto';
+  const urls = mode === 'auto' ? [PRIMARY_RPC, FOLLOWER_RPC] : [rpc()];
+
+  let lastErr;
+  for (let i = 0; i < urls.length; i++) {
+    try {
+      const data = await fetchRpcWithTimeout(urls[i], payload);
+      setActiveBadge(urls[i], mode === 'auto' && i > 0);
+      return data;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
 }
 
 async function initWallet() {
