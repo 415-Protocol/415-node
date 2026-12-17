@@ -65,25 +65,47 @@ def _keccak256(data: bytes) -> bytes:
             return _pure_python_keccak256(data)
 
 
+PRIMARY_RPC_URL = "https://xianllwyd-415-node.hf.space/rpc"
+FOLLOWER_RPC_URL = "https://xianllwyd-415-node-follower.hf.space/rpc"
+DEFAULT_RPC_URLS = [PRIMARY_RPC_URL, FOLLOWER_RPC_URL]
+
+
 class Agent415Client:
-    def __init__(self, rpc_url="http://127.0.0.1:8545"):
-        self.rpc_url = rpc_url
+    def __init__(self, rpc_url=None, rpc_urls=None, timeout=10):
+        import os
+        if rpc_urls is not None:
+            urls = list(rpc_urls)
+        elif rpc_url is not None:
+            urls = [rpc_url] if isinstance(rpc_url, str) else list(rpc_url)
+        else:
+            env_rpc = os.environ.get("RPC_415", "").strip()
+            urls = [u.strip() for u in env_rpc.split(",") if u.strip()] if env_rpc else list(DEFAULT_RPC_URLS)
+        self.rpc_urls = urls
+        self.rpc_url = urls[0]
+        self.active_rpc = urls[0]
+        self.timeout = timeout
 
     def call(self, method, params=None, headers=None):
         payload = {"method": method}
-        if params is not None:
+        if params is not None and (not isinstance(params, dict) or len(params) > 0):
             payload["params"] = params
-        hdrs = {"Content-Type": "application/json"}
+        hdrs = {"Content-Type": "application/json", "User-Agent": "agent-415-sdk/0.4.0"}
         if headers:
             hdrs.update(headers)
-        req = urllib.request.Request(
-            self.rpc_url,
-            data=json.dumps(payload).encode(),
-            headers=hdrs,
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read().decode())
+        body_bytes = json.dumps(payload).encode()
+
+        last_err = None
+        for url in self.rpc_urls:
+            try:
+                req = urllib.request.Request(url, data=body_bytes, headers=hdrs, method="POST")
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    data = json.loads(resp.read().decode())
+                    self.active_rpc = url
+                    self.rpc_url = url
+                    return data
+            except Exception as exc:
+                last_err = exc
+        raise RuntimeError(f"All 415 RPC endpoints failed ({self.rpc_urls}): {last_err}")
 
     # ---------------------------------------------------------
     # Digest & FRI Trace Helpers (Matches Rust Stage 3 Engine)

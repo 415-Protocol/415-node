@@ -4,7 +4,10 @@ import os
 import subprocess
 import sys
 
-RPC_URL = os.environ.get("RPC_415", "https://xianllwyd-415-node.hf.space/rpc")
+PRIMARY_RPC_URL = "https://xianllwyd-415-node.hf.space/rpc"
+FOLLOWER_RPC_URL = "https://xianllwyd-415-node-follower.hf.space/rpc"
+_env_rpcs = os.environ.get("RPC_415", "").strip()
+RPC_URLS = [u.strip() for u in _env_rpcs.split(",") if u.strip()] if _env_rpcs else [PRIMARY_RPC_URL, FOLLOWER_RPC_URL]
 
 TOOLS = [
     {
@@ -65,22 +68,28 @@ RPC_MAP = {
 }
 
 def call_rpc(method, params=None):
-    body = {"jsonrpc": "2.0", "id": 1, "method": method}
-    if params:
+    body = {"method": method}
+    if params and (not isinstance(params, dict) or len(params) > 0):
         body["params"] = params
     payload = json.dumps(body)
-    cmd = [
-        "curl", "-sS", "--fail-with-body",
-        "--retry", "3", "--retry-delay", "3", "--retry-all-errors",
-        "--max-time", "25",
-        "-X", "POST", RPC_URL,
-        "-H", "Content-Type: application/json",
-        "-d", payload,
-    ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"RPC failed ({proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}")
-    return json.loads(proc.stdout)
+    last_err = None
+    for url in RPC_URLS:
+        cmd = [
+            "curl", "-sS", "--fail-with-body",
+            "--retry", "2", "--retry-delay", "2", "--retry-all-errors",
+            "--max-time", "12",
+            "-X", "POST", url,
+            "-H", "Content-Type: application/json",
+            "-d", payload,
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode == 0 and proc.stdout.strip():
+            data = json.loads(proc.stdout)
+            if isinstance(data, dict):
+                data["_served_by"] = url
+            return data
+        last_err = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
+    raise RuntimeError(f"All 415 RPC endpoints failed ({RPC_URLS}): {last_err}")
 
 def main():
     for line in sys.stdin:
