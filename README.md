@@ -114,7 +114,7 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 
 ### 3. Model Context Protocol (MCP) Server for AI Agents (`sdk/mcp_server_415.py`)
 
-Connect Claude Desktop, Cursor, or any MCP-compatible AI client directly to the live **415 Stage 3 Public Testnet** (`https://xianllwyd-415-node.hf.space/rpc`) using the zero-dependency stdio MCP server:
+Connect Claude Desktop, Cursor, or any MCP client to both live testnet nodes with automatic Primary -> Follower failover:
 
 ```json
 {
@@ -122,9 +122,7 @@ Connect Claude Desktop, Cursor, or any MCP-compatible AI client directly to the 
     "415-protocol": {
       "command": "python3",
       "args": ["/path/to/415-node/sdk/mcp_server_415.py"],
-      "env": {
-        "RPC_415": "https://xianllwyd-415-node.hf.space/rpc"
-      }
+      "env": { "RPC_415": "https://xianllwyd-415-node.hf.space/rpc,https://xianllwyd-415-node-follower.hf.space/rpc" }
     }
   }
 }
