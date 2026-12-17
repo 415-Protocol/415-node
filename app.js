@@ -238,8 +238,8 @@ async function lookupSession(id) {
 async function runLiveStage3Demo() {
   const btn = document.getElementById('runStage3DemoBtn');
   const out = document.getElementById('stage3Result');
-  if (btn) { btn.disabled = true; btn.textContent = 'Running ML-DSA-44 + zkTLS-PQ...'; }
-  out.innerHTML = '<div style="margin-top:0.6rem;color:var(--cyan);">1/4 Generating zkTLS-PQ web proof &amp; registering proof-gated session key...</div>';
+  if (btn) { btn.disabled = true; btn.textContent = 'Running ML-DSA-44 + Attestation-TLS-PQ...'; }
+  out.innerHTML = '<div style="margin-top:0.6rem;color:var(--cyan);">1/4 Generating Attestation-TLS-PQ web attestation &amp; registering proof-gated session key...</div>';
   try {
     const res = await callRpc('runStage3Demo');
     if (res.status !== 'settled') {
@@ -254,7 +254,7 @@ async function runLiveStage3Demo() {
     document.getElementById('addrInput').value = txh;
     out.innerHTML = `
       <div style="margin-top:0.65rem;padding:0.65rem;border-radius:6px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);font-size:0.78rem;line-height:1.55;">
-        <div><span style="color:var(--green);font-weight:700;">✓ LIVE PROOF-GATED SETTLEMENT EXECUTED</span> · zkTLS-PQ verified in <span style="color:var(--cyan);">${esc(res.proof.verify_micros)} µs</span></div>
+        <div><span style="color:var(--green);font-weight:700;">✓ LIVE PROOF-GATED SETTLEMENT EXECUTED</span> · Attestation-TLS-PQ verified in <span style="color:var(--cyan);">${esc(res.proof.verify_micros)} µs</span></div>
         <div><span style="color:#f59e0b;">✓ Adversarial Check:</span> Unproven spend blocked (<code>${esc(res.blocked_reason)}</code>)</div>
         <div><span style="color:var(--muted);">Proof ID:</span> <span style="color:var(--cyan);">${esc(pid)}</span></div>
         <div><span style="color:var(--muted);">Session ID:</span> <span>${esc(sid)}</span> · <span style="color:var(--muted);">Amount:</span> ${esc(res.amount)} (Fee: ${esc(res.fee)})</div>
