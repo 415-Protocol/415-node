@@ -177,6 +177,7 @@ class Agent415Client:
         amount: int,
         fee: int,
         proof_id: str = None,
+        spend_nonce: int = 0,
     ) -> bytes:
         """Exact 32-byte digest signed by ML-DSA-44 agent key for sendAgentTx."""
         buf = bytearray(b"415-AGENT-TX-V1")
@@ -184,6 +185,7 @@ class Agent415Client:
         buf.extend(recipient.lower().encode())
         buf.extend(int(amount).to_bytes(8, "little"))
         buf.extend(int(fee).to_bytes(8, "little"))
+        buf.extend(int(spend_nonce).to_bytes(8, "little"))
         if proof_id:
             buf.extend(proof_id.lower().encode())
         return _keccak256(bytes(buf))
@@ -328,6 +330,7 @@ class Agent415Client:
         agent_public_key_hex: str,
         agent_signature_hex: str,
         proof_id: str = None,
+        spend_nonce: int = 0,
     ):
         return self.call(
             "sendAgentTx",
@@ -338,6 +341,7 @@ class Agent415Client:
                 "fee": int(fee),
                 "agent_public_key_hex": agent_public_key_hex,
                 "agent_signature_hex": agent_signature_hex,
+            "spend_nonce": spend_nonce,
                 **({"proof_id": proof_id} if proof_id else {}),
             },
         )

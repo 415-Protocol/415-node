@@ -48,6 +48,10 @@ def main():
 
     print(f"=== 415 VERIFIABLE AI AGENT DEMO ({RPC_URL}) ===")
     bal = client.balance(owner["address"]).get("balance", 0)
+    if bal < 1000:
+        client.faucet(owner["address"])
+        time.sleep(0.5)
+        bal = client.balance(owner["address"]).get("balance", 0)
     print(f"1. Owner Wallet: {owner['address']} (balance={bal})")
     print(f"   Agent Sub-Key: {agent['address']}")
 
