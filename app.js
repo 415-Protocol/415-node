@@ -2,7 +2,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const openBlocks = new Set([3]);
 let myAddress = '';
 const PRIMARY_RPC = 'https://xianllwyd-415-node.hf.space/rpc';
-const FOLLOWER_RPC = 'https://xianllwyd-415-node-follower.hf.space';
+const FOLLOWER_RPC = 'https://xianllwyd-415-node-follower.hf.space/rpc';
 const rpc = () => document.getElementById('rpcCustom').value.trim();
 
 function setActiveBadge(url, failedOver = false) {
