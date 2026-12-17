@@ -104,11 +104,13 @@ Open the hosted explorer at https://415-protocol.github.io/415-node/explorer.htm
 | **Validator Staking & Burn Loop** | `src/staking.rs` | `stake`, `unstake`, `getStakingInfo` | Enforces 70% staker rewards, 20% permanent AIZ burn, and 10% PQC R&D treasury |
 | **AI Agent Python SDK** | `sdk/agent_415.py` | `Agent415Client` | Zero-dependency Python 3 client for autonomous AI agents |
 
-## Live Public Testnet (Stage 3 L1)
+## Live Public Testnet (Stage 3 L1 — Multi-Node)
+
 - **Chain ID:** `415-pq-l1`
-- **Signature Rail:** `ML-DSA-44 (Dilithium2)` + `Keccak256` State Commitments
-- **Public HTTPS RPC:** `https://xianllwyd-415-node.hf.space/rpc`
-- **Live Block Explorer:** `https://415-protocol.github.io/415-node/explorer.html`
+- **Signature Rail:** ML-DSA-44 (Dilithium2) + Keccak256 State Commitments
+- **Primary Validator RPC:** https://xianllwyd-415-node.hf.space/rpc
+- **Follower Sync & Gossip RPC:** https://xianllwyd-415-node-follower.hf.space/rpc
+- **Live Block Explorer (with Auto Failover):** https://415-protocol.github.io/415-node/explorer.html
 
 ### 3. Model Context Protocol (MCP) Server for AI Agents (`sdk/mcp_server_415.py`)
 
