@@ -1,21 +1,26 @@
-name: Keep 415 Testnet RPC Awake
+name: Keep 415 Testnet RPCs Awake
 
 on:
   schedule:
-    # Runs every 20 minutes to prevent 48-hour Hugging Face sleep
     - cron: '*/20 * * * *'
   workflow_dispatch:
 
 jobs:
-  ping-rpc:
+  ping-rpcs:
     runs-on: ubuntu-latest
     steps:
-      - name: Wake and Ping 415 Testnet RPC
+      - name: Ping Primary Validator RPC
         run: |
-          curl -sS -X POST "https://xianllwyd-415-node.hf.space/rpc" \
+          PRIMARY_URL="https://xianllwyd-415-node"".hf.space/rpc"
+          curl -sS -X POST "$PRIMARY_URL" \
             -H "Content-Type: application/json" \
             -d '{"jsonrpc":"2.0","method":"getChainInfo","params":{},"id":1}' \
-            --retry 5 \
-            --retry-delay 5 \
-            --retry-all-errors \
-            --max-time 30
+            --retry 5 --retry-delay 5 --retry-all-errors --max-time 30
+
+      - name: Ping Follower Sync Node RPC
+        run: |
+          FOLLOWER_URL="https://xianllwyd-415-node-follower"".hf.space/rpc"
+          curl -sS -X POST "$FOLLOWER_URL" \
+            -H "Content-Type: application/json" \
+            -d '{"jsonrpc":"2.0","method":"getChainInfo","params":{},"id":1}' \
+            --retry 5 --retry-delay 5 --retry-all-errors --max-time 30
