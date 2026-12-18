@@ -25,14 +25,16 @@ impl SessionGrant {
         h.update(self.owner.to_lowercase().as_bytes());
         h.update(self.session_address.to_lowercase().as_bytes());
         h.update(self.spend_cap.to_le_bytes());
+        h.update((self.allowed_recipients.len() as u64).to_le_bytes());
         for r in &self.allowed_recipients {
-            h.update(r.to_lowercase().as_bytes());
+            let r = r.to_lowercase();
+            h.update((r.len() as u64).to_le_bytes()); // length-prefixed: no boundary ambiguity
+            h.update(r.as_bytes());
         }
         h.update(self.expires_at.to_le_bytes());
         h.update(self.nonce.to_le_bytes());
-        if self.require_proof {
-            h.update(b"REQUIRE-PROOF");
-        }
+        h.update([u8::from(self.require_proof)]);
+        h.update([u8::from(self.allow_any_recipient)]); // was unsigned: could be flipped after signing
         h.finalize().into()
     }
 }

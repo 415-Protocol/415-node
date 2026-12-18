@@ -14,12 +14,25 @@ pub struct WalletFile {
     pub secret_key_hex: String,
 }
 
-pub fn load_or_create() -> WalletFile {
-    if Path::new(WALLET_FILE).exists() {
-        if let Ok(data) = fs::read_to_string(WALLET_FILE) {
-            if let Ok(w) = serde_json::from_str(&data) { return w; }
-        }
-    }
+fn read_wallet() -> Result<WalletFile, String> {
+    let data = fs::read_to_string(WALLET_FILE).map_err(|e| format!("cannot read {WALLET_FILE}: {e}"))?;
+    // Never regenerate on a parse error: that would silently destroy the existing key.
+    serde_json::from_str(&data).map_err(|e| format!("{WALLET_FILE} is unreadable ({e}); refusing to overwrite it"))
+}
+
+fn write_new_private(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true); // fails if it already exists: never clobber a key
+    #[cfg(unix)]
+    { use std::os::unix::fs::OpenOptionsExt; opts.mode(0o600); }
+    let mut f = opts.open(path)?;
+    f.write_all(contents.as_bytes())?;
+    f.sync_all()
+}
+
+pub fn load_or_create() -> Result<WalletFile, String> {
+    if Path::new(WALLET_FILE).exists() { return read_wallet(); }
     let (pk, sk) = keypair();
     let address = format!("0x{}", hex::encode(&Keccak256::digest(pk.as_bytes())[12..]));
     let w = WalletFile {
@@ -27,12 +40,16 @@ pub fn load_or_create() -> WalletFile {
         public_key_hex: hex::encode(pk.as_bytes()),
         secret_key_hex: hex::encode(sk.as_bytes()),
     };
-    let _ = fs::write(WALLET_FILE, serde_json::to_string_pretty(&w).unwrap());
-    w
+    let json = serde_json::to_string_pretty(&w).map_err(|e| e.to_string())?;
+    match write_new_private(Path::new(WALLET_FILE), &json) {
+        Ok(()) => Ok(w),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => read_wallet(), // lost a creation race
+        Err(e) => Err(format!("cannot create {WALLET_FILE}: {e}")),
+    }
 }
 
 pub fn sign_tx(param: &BrowserSendParam, nonce: u64) -> Result<SignedEnvelope, String> {
-    let w = load_or_create();
+    let w = load_or_create()?;
     let tx = SettlementTx {
         sender: w.address,
         recipient: param.recipient.clone(),

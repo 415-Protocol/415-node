@@ -114,10 +114,13 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             }
         }
         RpcRequest::GetWalletAddress => {
-            let w = wallet_rpc::load_or_create();
+            let w = match wallet_rpc::load_or_create() { Ok(w) => w, Err(e) => return Json(json!({ "status": "error", "message": e })) };
             Json(json!({ "status": "ok", "address": w.address }))
         }
         RpcRequest::RunStage3Demo => {
+            if !st.dev_mode {
+                return Json(json!({ "status": "error", "message": "Demo disabled (start node with --dev)" }));
+            }
             use std::collections::HashMap;
             use std::sync::OnceLock;
             use std::time::{SystemTime, UNIX_EPOCH};
@@ -153,7 +156,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             use pqcrypto_dilithium::dilithium2::{detached_sign, keypair, SecretKey};
             use pqcrypto_traits::sign::{DetachedSignature, PublicKey as PkTrait, SecretKey as SkTrait};
             use sha3::{Digest, Keccak256};
-            let w = wallet_rpc::load_or_create();
+            let w = match wallet_rpc::load_or_create() { Ok(w) => w, Err(e) => return Json(json!({ "status": "error", "message": e })) };
             let owner_sk = match hex::decode(&w.secret_key_hex).ok().and_then(|b| SecretKey::from_bytes(&b).ok()) {
                 Some(sk) => sk,
                 None => return Json(json!({ "status": "error", "message": "Invalid node wallet key" })),
@@ -208,7 +211,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                 session_address: agent_addr.clone(),
                 spend_cap: 200,
                 allowed_recipients: vec![recipient.clone()],
-                expires_at: now + 3600,
+                expires_at: now + 300, // short-lived so repeated demo runs stay under the per-owner session cap
                 nonce: now,
                 require_proof: true,
         allow_any_recipient: false,
@@ -226,11 +229,12 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
 
             let mut guard = st.engine.lock().await;
             if guard.accounts.get(&w.address).map(|a| a.balance).unwrap_or(0) < 500 {
-                let acc = guard.accounts.entry(w.address.clone()).or_insert(crate::engine::AccountState { balance: 0, nonce: 0 });
-                acc.balance += 1000;
+                guard.mint_faucet(&w.address, 1000); // goes into a block, so followers replay it
             }
-            guard.verified_proofs.insert(proof_id.clone(), receipt.clone());
-            guard.sessions.insert(session_id.clone(), session);
+            guard.verified_proofs.entry(proof_id.clone()).or_insert_with(|| receipt.clone());
+            if let Err(e) = guard.register_session(session, now) {
+                return Json(json!({ "status": "error", "message": e }));
+            }
 
             // 3. Verify unproven spend is rejected
             let mut bad_msg = Keccak256::new();
@@ -295,7 +299,7 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
                 return Json(challenge);
             }
             if !st.dev_mode { return Json(json!({ "status": "error", "message": "Remote wallet signing disabled (start node with --dev)" })); }
-            let w = wallet_rpc::load_or_create();
+            let w = match wallet_rpc::load_or_create() { Ok(w) => w, Err(e) => return Json(json!({ "status": "error", "message": e })) };
             let next_nonce = if let Some(peer_url) = &st.peer {
                 match st.http.post(peer_url).json(&json!({ "method": "getNonce", "params": { "address": w.address } })).send().await {
                     Ok(r) => r.json::<Value>().await.ok().and_then(|v| v["nonce"].as_u64()).unwrap_or(0) + 1,
@@ -432,16 +436,14 @@ async fn handle_rpc(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<S
             match ActiveSession::verify_registration(&p, now) {
                 Ok(sess) => {
                     let mut g = st.engine.lock().await;
-                    g.sessions.retain(|_, v| v.expires_at > now);
-                    if g.sessions.len() >= 2048 {
-                        if let Some(oldest) = g.sessions.keys().next().cloned() {
-                            g.sessions.remove(&oldest);
+                    // register_session rejects replays/duplicates and never evicts live sessions.
+                    match g.register_session(sess, now) {
+                        Ok(sess) => {
+                            let _ = storage::save_state(&g, &st.db);
+                            Json(json!({ "status": "registered", "session": sess }))
                         }
+                        Err(e) => Json(json!({ "status": "error", "message": e })),
                     }
-                    let sid = sess.session_id.clone();
-                    g.sessions.insert(sid, sess.clone());
-                    let _ = storage::save_state(&g, &st.db);
-                    Json(json!({ "status": "registered", "session": sess }))
                 }
                 Err(e) => {
                     let strikes = st.wall.lock().await.record_dual_strike(&client_ip, &p.grant.owner, &e);
@@ -546,7 +548,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dev_mode = args.iter().any(|a| a == "--dev");
     let validator = get_arg(&args, "--validator").unwrap_or_else(|| "0x1111111111111111111111111111111111111415".into());
 
-    let mut engine = storage::load_or_init(&db).unwrap_or_else(SettlementEngine::new);
+    // A db file that exists but cannot be parsed must stop the node, never trigger a fresh genesis.
+    let mut engine = match storage::load_or_init(&db) {
+        Ok(Some(e)) => e,
+        Ok(None) => SettlementEngine::new(),
+        Err(e) => { eprintln!("FATAL: {e}"); std::process::exit(1); }
+    };
+    engine.allow_remote_faucet = dev_mode;
     if engine.blocks.is_empty() && peer.is_none() {
         engine.init_genesis();
         storage::save_state(&engine, &db)?;
