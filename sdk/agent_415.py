@@ -162,12 +162,16 @@ class Agent415Client:
         buf.extend(grant["owner"].lower().encode())
         buf.extend(grant["session_address"].lower().encode())
         buf.extend(int(grant["spend_cap"]).to_bytes(8, "little"))
-        for recipient in grant.get("allowed_recipients", []):
-            buf.extend(recipient.lower().encode())
+        recipients = grant.get("allowed_recipients", [])
+        buf.extend(len(recipients).to_bytes(8, "little"))
+        for recipient in recipients:
+            r = recipient.lower().encode()
+            buf.extend(len(r).to_bytes(8, "little"))
+            buf.extend(r)
         buf.extend(int(grant["expires_at"]).to_bytes(8, "little"))
         buf.extend(int(grant["nonce"]).to_bytes(8, "little"))
-        if grant.get("require_proof"):
-            buf.extend(b"REQUIRE-PROOF")
+        buf.append(1 if grant.get("require_proof", False) else 0)
+        buf.append(1 if grant.get("allow_any_recipient", False) else 0)
         return _keccak256(bytes(buf))
 
     @staticmethod
@@ -296,6 +300,7 @@ class Agent415Client:
         owner_public_key_hex: str,
         owner_signature_hex: str,
         require_proof: bool = False,
+        allow_any_recipient: bool = False,
     ):
         grant = {
             "owner": owner,
@@ -305,15 +310,22 @@ class Agent415Client:
             "expires_at": int(expires_at),
             "nonce": int(nonce),
             "require_proof": bool(require_proof),
+            "allow_any_recipient": bool(allow_any_recipient),
         }
-        return self.call(
-            "registerSessionKey",
-            {
-                "grant": grant,
-                "owner_public_key_hex": owner_public_key_hex,
-                "owner_signature_hex": owner_signature_hex,
-            },
-        )
+        try:
+            return self.call(
+                "registerSessionKey",
+                {
+                    "grant": grant,
+                    "owner_public_key_hex": owner_public_key_hex,
+                    "owner_signature_hex": owner_signature_hex,
+                },
+            )
+        except Exception as e:
+            if "already registered" in str(e).lower():
+                session_id = "0x" + self.session_grant_digest(grant)[:16].hex()
+                return self.get_session_key(session_id)
+            raise
 
     def get_tx(self, tx_hash: str):
         return self.call("getTx", {"hash": tx_hash})
