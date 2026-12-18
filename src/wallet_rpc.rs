@@ -20,7 +20,7 @@ fn read_wallet() -> Result<WalletFile, String> {
     serde_json::from_str(&data).map_err(|e| format!("{WALLET_FILE} is unreadable ({e}); refusing to overwrite it"))
 }
 
-fn write_new_private(path: &Path, contents: &str) -> std::io::Result<()> {
+pub(crate) fn write_new_private(path: &Path, contents: &str) -> std::io::Result<()> {
     use std::io::Write;
     let mut opts = fs::OpenOptions::new();
     opts.write(true).create_new(true); // fails if it already exists: never clobber a key

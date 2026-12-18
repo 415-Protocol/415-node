@@ -10,6 +10,7 @@ mod storage;
 mod types;
 mod wall415;
 mod wallet_rpc;
+mod sequencer;
 
 use axum::{extract::{ConnectInfo, State}, http::HeaderMap, routing::post, Json, Router};
 use tower_http::cors::CorsLayer;
@@ -555,6 +556,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(e) => { eprintln!("FATAL: {e}"); std::process::exit(1); }
     };
     engine.allow_remote_faucet = dev_mode;
+    engine.allow_unsigned_blocks = dev_mode;
+    if peer.is_some() {
+        // Follower: only blocks signed by the pinned sequencer key are applied.
+        match get_arg(&args, "--trusted-proposer") {
+            Some(v) => match sequencer::parse_trusted_proposer(&v) {
+                Ok(pk) => engine.trusted_proposer_pk = Some(pk),
+                Err(e) => { eprintln!("FATAL: --trusted-proposer: {e}"); std::process::exit(1); }
+            },
+            None if dev_mode => eprintln!("WARNING: follower has no --trusted-proposer; accepting unsigned blocks because of --dev"),
+            None => {
+                eprintln!("FATAL: follower nodes require --trusted-proposer <sequencer pub.json | public key hex> (or --dev)");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        // Primary: sign every block with the sequencer key (kept next to the db so it persists with it).
+        let seq_path = get_arg(&args, "--sequencer-key").unwrap_or_else(|| format!("{}.sequencer.json", db));
+        match sequencer::load_or_create(&seq_path) {
+            Ok(k) => match hex::decode(&k.secret_key_hex) {
+                Ok(sk) => {
+                    engine.set_block_signer(sk);
+                    engine.sign_unsigned_blocks();
+                    let pub_path = format!("{}.pub.json", seq_path);
+                    if let Err(e) = sequencer::write_public(&pub_path, &k) { eprintln!("WARNING: could not write {pub_path}: {e}"); }
+                    println!("Sequencer {} | give followers: --trusted-proposer {}", k.address, pub_path);
+                }
+                Err(_) => { eprintln!("FATAL: {seq_path} has an invalid secret_key_hex"); std::process::exit(1); }
+            },
+            Err(e) => { eprintln!("FATAL: {e}"); std::process::exit(1); }
+        }
+    }
     if engine.blocks.is_empty() && peer.is_none() {
         engine.init_genesis();
         storage::save_state(&engine, &db)?;

@@ -65,16 +65,43 @@ pub struct SettlementEngine {
     /// Followers accept `faucet_mint` blocks only when this is set (dev/testnet). Never set in production.
     #[serde(skip)]
     pub allow_remote_faucet: bool,
+    /// Follower: the sequencer public key (raw ML-DSA bytes) every remote block must be signed by.
+    #[serde(skip)]
+    pub trusted_proposer_pk: Option<Vec<u8>>,
+    /// Dev/test only: accept remote blocks when no trusted proposer key is pinned.
+    #[serde(skip)]
+    pub allow_unsigned_blocks: bool,
+    /// Primary: secret key used to sign every block this node produces.
+    #[serde(skip)]
+    block_signer: Option<Vec<u8>>,
 }
 
 impl SettlementEngine {
     pub fn new() -> Self {
         Self { accounts: HashMap::new(), blocks: Vec::new(), channels: HashMap::new(), staking: StakingPool::default(), sessions: HashMap::new(), verified_proofs: HashMap::new(),
-            consumed_proofs: std::collections::HashSet::new(), agent_txs: HashMap::new(), mempool: Vec::new(), allow_remote_faucet: false }
+            consumed_proofs: std::collections::HashSet::new(), agent_txs: HashMap::new(), mempool: Vec::new(), allow_remote_faucet: false, trusted_proposer_pk: None, allow_unsigned_blocks: false, block_signer: None }
     }
 
     pub fn derive_address(pk_bytes: &[u8]) -> String {
         format!("0x{}", hex::encode(&Keccak256::digest(pk_bytes)[12..]))
+    }
+
+    pub fn set_block_signer(&mut self, sk_bytes: Vec<u8>) { self.block_signer = Some(sk_bytes); }
+
+    /// Signs `block` with the sequencer key when one is configured (primary only).
+    fn finalize_block(&self, mut block: Block) -> Block {
+        if let Some(sk) = &self.block_signer {
+            block.proposer_signature = crate::sequencer::sign_block(sk, &block.block_hash).ok();
+        }
+        block
+    }
+
+    /// Startup migration: sign any block that predates signing (needs the signer to be set).
+    pub fn sign_unsigned_blocks(&mut self) {
+        let Some(sk) = self.block_signer.clone() else { return };
+        for b in self.blocks.iter_mut().filter(|b| b.proposer_signature.is_none()) {
+            b.proposer_signature = crate::sequencer::sign_block(&sk, &b.block_hash).ok();
+        }
     }
 
     /// Sum of amount+fee already promised by this address in the mempool.
@@ -123,7 +150,8 @@ impl SettlementEngine {
     pub fn init_genesis(&mut self) {
         let zero = format!("0x{}", "0".repeat(64));
         let zero_addr = format!("0x{}", "0".repeat(40));
-        self.blocks.push(Block::new(0, zero.clone(), self.compute_state_root(), zero, zero_addr, vec![], None));
+        let genesis = self.finalize_block(Block::new(0, zero.clone(), self.compute_state_root(), zero, zero_addr, vec![], None));
+        self.blocks.push(genesis);
     }
 
     pub fn effective_nonce(&self, addr: &str) -> u64 {
@@ -210,7 +238,7 @@ impl SettlementEngine {
         }
 
         let txs_root = format!("0x{}", hex::encode(tx_hasher.finalize()));
-        let block = Block::new(prev_num + 1, prev_hash, self.compute_state_root(), txs_root, prop_key, batch, None);
+        let block = self.finalize_block(Block::new(prev_num + 1, prev_hash, self.compute_state_root(), txs_root, prop_key, batch, None));
         self.blocks.push(block.clone());
         Some((block, total_fees))
     }
@@ -221,7 +249,7 @@ impl SettlementEngine {
         let prev = self.blocks.last().unwrap();
         let zero = format!("0x{}", "0".repeat(64));
         let zero_addr = format!("0x{}", "0".repeat(40));
-        let block = Block::new(prev.header.number + 1, prev.block_hash.clone(), self.compute_state_root(), zero, zero_addr, vec![], Some((key, amount)));
+        let block = self.finalize_block(Block::new(prev.header.number + 1, prev.block_hash.clone(), self.compute_state_root(), zero, zero_addr, vec![], Some((key, amount))));
         self.blocks.push(block.clone());
         block
     }
@@ -231,6 +259,13 @@ impl SettlementEngine {
         let header_json = serde_json::to_vec(&block.header).map_err(|e| e.to_string())?;
         let expected = format!("0x{}", hex::encode(Keccak256::digest(&header_json)));
         if expected != block.block_hash { return Err("Block hash does not match header".into()); }
+        // Authenticate the block: only the pinned sequencer may produce blocks a follower accepts.
+        match (&self.trusted_proposer_pk, &block.proposer_signature) {
+            (Some(pk), Some(sig)) => crate::sequencer::verify_block(pk, &block.block_hash, sig)?,
+            (Some(_), None) => return Err("Block is unsigned but a trusted proposer key is pinned".into()),
+            (None, _) if self.allow_unsigned_blocks => {}
+            (None, _) => return Err("No trusted proposer key configured; refusing unauthenticated blocks".into()),
+        }
         if block.header.faucet_mint.is_some() && !self.allow_remote_faucet {
             return Err("Remote faucet_mint rejected (not a dev/testnet node)".into());
         }
@@ -455,7 +490,7 @@ impl SettlementEngine {
         };
         self.agent_txs.insert(tx_hash.clone(), record.clone());
         if let Some(prev) = self.blocks.last().cloned() {
-            let block = Block::new_with_settlements(
+            let block = self.finalize_block(Block::new_with_settlements(
                 prev.header.number + 1,
                 prev.block_hash,
                 self.compute_state_root(),
@@ -464,7 +499,7 @@ impl SettlementEngine {
                 vec![],
                 None,
                 vec![record],
-            );
+            ));
             self.blocks.push(block);
         }
         Ok(tx_hash)

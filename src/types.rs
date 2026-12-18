@@ -46,6 +46,10 @@ pub struct Block {
     pub transactions: Vec<SignedEnvelope>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_settlements: Vec<crate::engine::AgentSettlementRecord>,
+    /// Sequencer's ML-DSA signature over `block_hash` (see `sequencer::block_digest`).
+    /// Not part of the hashed header, so legacy blocks and hashes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposer_signature: Option<String>,
 }
 
 impl Block {
@@ -74,7 +78,7 @@ impl Block {
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let header = BlockHeader { number, parent_hash, state_root, txs_root, proposer, timestamp, faucet_mint };
         let hash = Keccak256::digest(&serde_json::to_vec(&header).unwrap());
-        Self { header, block_hash: format!("0x{}", hex::encode(hash)), transactions, agent_settlements }
+        Self { header, block_hash: format!("0x{}", hex::encode(hash)), transactions, agent_settlements, proposer_signature: None }
     }
 }
 

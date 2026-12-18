@@ -3,9 +3,8 @@ use pqcrypto_traits::sign::{DetachedSignature, PublicKey as PkTrait, SecretKey a
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha3::{Digest, Keccak256};
-use std::{env, fs, path::Path};
+use std::env;
 
-const WALLET_FILE: &str = "wallet.json";
 
 #[derive(Serialize, Deserialize)]
 struct WalletFile {
@@ -24,18 +23,11 @@ struct SettlementTx {
 }
 
 fn load_or_create_wallet() -> WalletFile {
-    if Path::new(WALLET_FILE).exists() {
-        return serde_json::from_str(&fs::read_to_string(WALLET_FILE).unwrap()).unwrap();
+    // Shared, hardened loader: 0600 on creation, never overwrites, errors instead of panicking.
+    match node_415::wallet_rpc::load_or_create() {
+        Ok(w) => WalletFile { address: w.address, public_key_hex: w.public_key_hex, secret_key_hex: w.secret_key_hex },
+        Err(e) => { eprintln!("wallet error: {e}"); std::process::exit(1); }
     }
-    let (pk, sk) = keypair();
-    let address = format!("0x{}", hex::encode(&Keccak256::digest(pk.as_bytes())[12..]));
-    let w = WalletFile {
-        address,
-        public_key_hex: hex::encode(pk.as_bytes()),
-        secret_key_hex: hex::encode(sk.as_bytes()),
-    };
-    fs::write(WALLET_FILE, serde_json::to_string_pretty(&w).unwrap()).unwrap();
-    w
 }
 
 #[tokio::main]

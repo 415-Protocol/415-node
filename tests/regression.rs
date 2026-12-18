@@ -69,6 +69,7 @@ fn session_replay_is_rejected_and_spent_not_reset() {
 fn remote_block_apply_is_atomic_and_faucet_gated() {
     let a = acct();
     let mut f = SettlementEngine::new();
+    f.allow_unsigned_blocks = true; // this test is about atomicity, not authentication
     let mut p = SettlementEngine::new(); p.init_genesis();
     f.apply_remote_block(p.blocks[0].clone()).unwrap();
     let zero = format!("0x{}", "0".repeat(64)); let zaddr = format!("0x{}", "0".repeat(40));
@@ -101,5 +102,116 @@ fn storage_refuses_to_reset_on_corrupt_file() {
     let mut e = SettlementEngine::new(); e.init_genesis();
     node_415::storage::save_state(&e, ps).unwrap();
     assert_eq!(node_415::storage::load_or_init(ps).unwrap().unwrap().blocks.len(), 1);
+    std::fs::remove_file(ps).unwrap();
+}
+
+// ---------------- signed blocks ----------------
+use node_415::engine::AgentSettlementRecord;
+use node_415::sequencer;
+
+fn primary(sk: &pqcrypto_dilithium::dilithium2::SecretKey) -> SettlementEngine {
+    use pqcrypto_traits::sign::SecretKey;
+    let mut p = SettlementEngine::new();
+    p.set_block_signer(sk.as_bytes().to_vec());
+    p.init_genesis();
+    p
+}
+fn follower(pk: &pqcrypto_dilithium::dilithium2::PublicKey) -> SettlementEngine {
+    let mut f = SettlementEngine::new();
+    f.trusted_proposer_pk = Some(pk.as_bytes().to_vec());
+    f.allow_remote_faucet = true;
+    f
+}
+
+#[test]
+fn follower_accepts_only_blocks_signed_by_the_pinned_sequencer() {
+    let ((spk, ssk), (opk, osk)) = (keypair(), keypair());
+    let a = acct();
+    let mut p = primary(&ssk);
+    p.mint_faucet(&a.addr, 1000);
+    let mut f = follower(&spk);
+    for b in p.blocks.clone() { f.apply_remote_block(b).unwrap(); }
+    assert_eq!(f.accounts[&a.addr].balance, 1000);
+
+    // next block, three ways to break it
+    let good = p.mint_faucet(&a.addr, 5);
+    let mut stripped = good.clone(); stripped.proposer_signature = None;
+    assert!(f.apply_remote_block(stripped).is_err());
+    let mut forged = good.clone();
+    use pqcrypto_traits::sign::SecretKey;
+    forged.proposer_signature = Some(sequencer::sign_block(osk.as_bytes(), &forged.block_hash).unwrap());
+    assert!(f.apply_remote_block(forged).is_err());
+    let mut bad_sig = good.clone();
+    let mut sig = bad_sig.proposer_signature.clone().unwrap(); sig.replace_range(0..2, if &sig[0..2] == "00" { "01" } else { "00" });
+    bad_sig.proposer_signature = Some(sig);
+    assert!(f.apply_remote_block(bad_sig).is_err());
+    assert_eq!(f.blocks.len(), 2);                       // nothing advanced
+    f.apply_remote_block(good).unwrap();                 // the genuine block still applies
+    assert_eq!(f.accounts[&a.addr].balance, 1005);
+
+    // wrong pinned key rejects even the genesis block
+    let mut wrong = follower(&opk);
+    assert!(wrong.apply_remote_block(p.blocks[0].clone()).is_err());
+    // no pinned key on a non-dev node: refuse everything
+    let mut none = SettlementEngine::new();
+    assert!(none.apply_remote_block(p.blocks[0].clone()).is_err());
+}
+
+#[test]
+fn forged_agent_settlement_block_is_rejected() {
+    let ((spk, ssk), (_opk, osk)) = (keypair(), keypair());
+    let victim = acct();
+    let mut p = primary(&ssk);
+    p.mint_faucet(&victim.addr, 10_000);
+    let mut f = follower(&spk);
+    for b in p.blocks.clone() { f.apply_remote_block(b).unwrap(); }
+    let before = f.accounts[&victim.addr].balance;
+
+    let rec = AgentSettlementRecord { tx_hash: "0xaa".into(), session_id: "0xs".into(), owner: victim.addr.clone(), agent: "0xbb".into(),
+        recipient: X.into(), amount: 9_000, fee: MIN_TX_FEE, proof_id: None, settled_at: 1 };
+    let prev = f.blocks.last().unwrap();
+    let mut forged = Block::new_with_settlements(prev.header.number + 1, prev.block_hash.clone(), "0x00".into(), rec.tx_hash.clone(),
+        "0xattacker".into(), vec![], None, vec![rec]);
+    assert!(f.apply_remote_block(forged.clone()).is_err());          // unsigned
+    use pqcrypto_traits::sign::SecretKey;
+    forged.proposer_signature = Some(sequencer::sign_block(osk.as_bytes(), &forged.block_hash).unwrap());
+    assert!(f.apply_remote_block(forged).is_err());                  // signed by the wrong key
+    assert_eq!(f.accounts[&victim.addr].balance, before);            // victim untouched
+}
+
+#[test]
+fn primary_resigns_legacy_blocks_on_startup() {
+    use pqcrypto_traits::sign::SecretKey;
+    let (spk, ssk) = keypair();
+    let a = acct();
+    let mut legacy = SettlementEngine::new();                         // no signer: produces unsigned blocks
+    legacy.init_genesis(); legacy.mint_faucet(&a.addr, 7);
+    assert!(legacy.blocks.iter().all(|b| b.proposer_signature.is_none()));
+    legacy.set_block_signer(ssk.as_bytes().to_vec());
+    legacy.sign_unsigned_blocks();
+    let mut f = follower(&spk);
+    for b in legacy.blocks.clone() { f.apply_remote_block(b).unwrap(); }
+    assert_eq!(f.accounts[&a.addr].balance, 7);
+}
+
+#[test]
+fn dev_follower_without_pinned_key_accepts_unsigned_blocks() {
+    let mut p = SettlementEngine::new(); p.init_genesis();
+    let mut f = SettlementEngine::new(); f.allow_unsigned_blocks = true;
+    f.apply_remote_block(p.blocks[0].clone()).unwrap();
+}
+
+#[test]
+fn sequencer_key_file_is_never_overwritten() {
+    let path = std::env::temp_dir().join(format!("seq-{}.json", std::process::id()));
+    let ps = path.to_str().unwrap();
+    let _ = std::fs::remove_file(ps);
+    let k1 = sequencer::load_or_create(ps).unwrap();
+    assert_eq!(sequencer::load_or_create(ps).unwrap().public_key_hex, k1.public_key_hex);
+    std::fs::write(ps, b"garbage").unwrap();
+    assert!(sequencer::load_or_create(ps).is_err());
+    assert_eq!(std::fs::read(ps).unwrap(), b"garbage");
+    assert!(sequencer::parse_trusted_proposer(&k1.public_key_hex).is_ok());
+    assert!(sequencer::parse_trusted_proposer("abcd").is_err());
     std::fs::remove_file(ps).unwrap();
 }

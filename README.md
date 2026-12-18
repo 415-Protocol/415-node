@@ -37,6 +37,15 @@ cargo run --bin node-415 -- --port 8545 --db chain_data.json --dev
 cargo run --bin node-415 -- --port 8546 --db follower_data.json --peer http://127.0.0.1:8545 --dev
 ```
 
+**Block authentication.** The primary signs every block with its sequencer key (default `<db>.sequencer.json`, created with mode `0600` on first run) and writes the public half to `<db>.sequencer.json.pub.json`. A follower outside `--dev` must pin that key and rejects any block that is unsigned or signed by another key:
+
+```bash
+cargo run --release --bin node-415 -- --port 8546 --db follower_data.json \
+  --peer https://primary.example/rpc --trusted-proposer ./chain_data.json.sequencer.json.pub.json
+```
+
+Back up the sequencer key file: losing it changes the chain's identity for every pinned follower. Serve `--peer` over TLS.
+
 ### 3. CLI Wallet Commands (`src/bin/wallet.rs`)
 ```bash
 cargo run --bin wallet -- address
